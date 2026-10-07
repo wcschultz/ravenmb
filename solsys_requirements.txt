@@ -1,0 +1,9 @@
+git+https://github.com/snbianco/astroquery.git@mast-beta-release
+romancal==1.1.0
+matplotlib
+opencv-python
+ipython
+scikit-image
+fsspec
+aiohttp
+requests

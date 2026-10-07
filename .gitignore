@@ -1,0 +1,3 @@
+reprocessed_data/*.asdf
+.ipynb*
+mast_api_token*
