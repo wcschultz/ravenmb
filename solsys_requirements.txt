@@ -1,5 +1,5 @@
 git+https://github.com/snbianco/astroquery.git@mast-beta-release
-romancal==1.1.0
+romancal==1.2.0
 matplotlib
 opencv-python
 ipython
