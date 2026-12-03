@@ -4,6 +4,7 @@ matplotlib
 opencv-python
 ipython
 scikit-image
+Cython
 fsspec
 aiohttp
 requests
