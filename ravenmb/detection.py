@@ -10,11 +10,12 @@ from scipy.spatial import cKDTree
 from skimage.measure import label, regionprops
 from skimage.morphology import skeletonize
 
-from roman_pipeline.prepare import PreparedProduct
+from ravenmb.prepare import PreparedProduct
 
 
 @dataclass(frozen=True)
 class Candidate:
+    filename: str
     endpoints: tuple[float, float, float, float]
     jump_indices: np.ndarray
 
@@ -103,11 +104,11 @@ def find_candidates(prepared: PreparedProduct, mode: str = "overlap") -> list[Ca
         points = prepared.jump_indices
         valid = (prepared.dq[points[:, 1], points[:, 2]] & 1) == 0
         return [
-            Candidate(line, _points_near_line(points[valid], line))
+            Candidate(prepared.filename, line, _points_near_line(points[valid], line))
             for line in lines
         ]
     if mode == "cluster":
-        return [Candidate(_cluster_line(cluster), cluster) for cluster in clusters]
+        return [Candidate(prepared.filename, _cluster_line(cluster), cluster) for cluster in clusters]
     results = []
     for cluster in clusters:
         ymin, xmin = cluster[:, 1:].min(axis=0)
@@ -115,5 +116,5 @@ def find_candidates(prepared: PreparedProduct, mode: str = "overlap") -> list[Ca
         for line in lines:
             xmid, ymid = (line[0] + line[2]) / 2, (line[1] + line[3]) / 2
             if xmin <= xmid <= xmax and ymin <= ymid <= ymax:
-                results.append(Candidate(line, cluster))
+                results.append(Candidate(prepared.filename, line, cluster))
     return results

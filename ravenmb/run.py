@@ -43,19 +43,20 @@ def use_latest_crds_context() -> str:
 
 
 def process_product(
-    mission, product: DiscoveredProduct, download_dir: str | Path, mode: str = "overlap"
+    mission, product: DiscoveredProduct, mode: str = "overlap"
 ) -> ExposureResult:
     """Prepare, detect, and fit an exposure while its L2 model remains open."""
-    cal_path = download_product(mission, product.dataset, product.filename, download_dir)
-    with rdm.open(cal_path, memmap=True) as image_model:
-        prepared = prepare_model(image_model, cal_path)
+    with mission.get_product(product.filename) as image_file:
+        image_model = rdm.open(image_file)
+        prepared = prepare_model(image_model)
         candidates = find_candidates(prepared, mode)
         if candidates:
             if not product.filename.endswith("_cal.asdf"):
                 raise ValueError(f"Not a Roman calibrated image filename: {product.filename}")
             ramp_filename = product.filename.removesuffix("_cal.asdf") + "_uncal.asdf"
-            ramp_path = download_product(mission, product.dataset, ramp_filename, download_dir)
-            fits = fit_candidates(image_model, prepared, candidates, ramp_path)
+            with mission.get_product(ramp_filename) as ramp_file:
+                ramp_model = rdm.open(ramp_model)
+                fits = fit_candidates(image_model, prepared, candidates, ramp_model)
         else:
             LOG.info("%s: no candidate sources", product.filename)
             fits = []

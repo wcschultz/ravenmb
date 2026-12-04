@@ -13,13 +13,14 @@ LOG = logging.getLogger(__name__)
 PAGE_SIZE = 1000
 QUERY_COLUMNS = (
     "fileSetName",
-    "filedate",
+    "exposure_start_time",
     "productLevel",
     "product_type",
     "instrument_name",
     "exposure_type",
     "detector",
     "optical_element",
+    "filedate",
 )
 
 
@@ -27,6 +28,7 @@ QUERY_COLUMNS = (
 class DiscoveredProduct:
     filename: str
     dataset: str
+    exposure_start: datetime
     file_created: datetime
     detector: str
     optical_element: str
@@ -73,6 +75,7 @@ def discover_products(mission, day: date) -> list[DiscoveredProduct]:
         f"{start.strftime('%Y-%m-%d %H:%M:%S')}.."
         f"{end.strftime('%Y-%m-%d %H:%M:%S')}"
     )
+    date_range = ('2026-11-09 00:00:00..2026-11-10 00:00:00') # for testing
     results = []
     seen = set()
     offset = 0
@@ -83,14 +86,15 @@ def discover_products(mission, day: date) -> list[DiscoveredProduct]:
             optical_element=["!DARK", "!PRISM", "!GRISM"],
             filedate=date_range,
             select_cols=list(QUERY_COLUMNS),
-            sort_by=["fileSetName", "detector", "optical_element", "filedate"],
+            sort_by=["fileSetName", "detector", "optical_element", "exposure_start_time"],
             limit=PAGE_SIZE,
             offset=offset,
         )
         for row in rows:
             created = _utc_datetime(row["filedate"])
-            if not start <= created < end:
-                continue
+            started = _utc_datetime(row["exposure_start_time"])
+            #if not start <= started < end:
+            #    continue
             dataset = _required_text(row, "fileSetName")
             detector = _required_text(row, "detector")
             optical_element = _required_text(row, "optical_element")
@@ -101,11 +105,15 @@ def discover_products(mission, day: date) -> list[DiscoveredProduct]:
             seen.add(key)
 
             results.append(
-                DiscoveredProduct(filename, dataset, created, detector, optical_element)
+                DiscoveredProduct(filename, dataset, started, created, detector, optical_element)
             )
         if len(rows) < PAGE_SIZE:
             break
+        else:
+            LOG.info("Breaking early for testing")
+            break
         offset += len(rows)
+        
     LOG.info("Found %d calibrated products created on %s UTC", len(results), day)
     return results
 

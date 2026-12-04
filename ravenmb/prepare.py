@@ -12,7 +12,7 @@ from astroquery.mast import MastMissions
 import numpy as np
 import roman_datamodels as rdm
 
-from roman_pipeline.discovery import DiscoveredProduct, discover_products, previous_utc_day
+from ravenmb.discovery import discover_products, previous_utc_day
 
 
 LOG = logging.getLogger(__name__)
@@ -20,7 +20,7 @@ LOG = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class PreparedProduct:
-    path: Path
+    filename: str
     data: np.ndarray
     dq: np.ndarray
     jump_indices: np.ndarray
@@ -29,15 +29,15 @@ class PreparedProduct:
     center_ecliptic: SkyCoord
 
 
-def prepare_model(model, path: str | Path, *, copy_arrays: bool = False) -> PreparedProduct:
+def prepare_model(model, *, copy_arrays: bool = False) -> PreparedProduct:
     """Prepare an open L2 model; array views require the model to remain open."""
-    path = Path(path)
+    filename = model.meta.filename
     data = np.array(model.data, copy=True) if copy_arrays else np.asarray(model.data)
     dq = np.array(model.dq, copy=True) if copy_arrays else np.asarray(model.dq)
     if data.ndim != 2 or not all(data.shape) or dq.shape != data.shape:
-        raise ValueError(f"{path}: expected matching, nonempty 2D data and DQ arrays")
+        raise ValueError(f"{filename}: expected matching, nonempty 2D data and DQ arrays")
     if not np.issubdtype(dq.dtype, np.integer):
-        raise ValueError(f"{path}: DQ array must contain integer flags")
+        raise ValueError(f"{filename}: DQ array must contain integer flags")
 
     try:
         jump_indices = (
@@ -46,34 +46,34 @@ def prepare_model(model, path: str | Path, *, copy_arrays: bool = False) -> Prep
             else np.asarray(model.jump_indices)
         )
     except AttributeError as exc:
-        raise ValueError(f"{path}: product does not contain jump_indices") from exc
+        raise ValueError(f"{filename}: product does not contain jump_indices") from exc
     if jump_indices.ndim != 2 or jump_indices.shape[1] != 3:
-        raise ValueError(f"{path}: jump_indices must have shape (N, 3)")
+        raise ValueError(f"{filename}: jump_indices must have shape (N, 3)")
     if not np.issubdtype(jump_indices.dtype, np.integer):
-        raise ValueError(f"{path}: jump_indices must contain integers")
+        raise ValueError(f"{filename}: jump_indices must contain integers")
 
     nresultants = model.meta.exposure.nresultants
     if not isinstance(nresultants, (int, np.integer)) or nresultants <= 0:
-        raise ValueError(f"{path}: invalid exposure nresultants")
+        raise ValueError(f"{filename}: invalid exposure nresultants")
     if len(jump_indices):
         limits = np.array((nresultants, *data.shape))
         if np.any(jump_indices < 0) or np.any(jump_indices >= limits):
-            raise ValueError(f"{path}: jump_indices contain out-of-bounds coordinates")
+            raise ValueError(f"{filename}: jump_indices contain out-of-bounds coordinates")
 
     wcs = model.meta.wcs
     if wcs is None:
-        raise ValueError(f"{path}: calibrated image has no WCS")
+        raise ValueError(f"{filename}: calibrated image has no WCS")
     ny, nx = data.shape
     center = wcs.pixel_to_world((nx - 1) / 2, (ny - 1) / 2)
     if not isinstance(center, SkyCoord) or not center.isscalar:
-        raise ValueError(f"{path}: WCS did not return a scalar sky coordinate")
+        raise ValueError(f"{filename}: WCS did not return a scalar sky coordinate")
     center_icrs = center.icrs
     if not np.isfinite([center_icrs.ra.deg, center_icrs.dec.deg]).all():
-        raise ValueError(f"{path}: WCS returned a non-finite center coordinate")
+        raise ValueError(f"{filename}: WCS returned a non-finite center coordinate")
     center_ecliptic = center_icrs.transform_to(BarycentricTrueEcliptic())
 
     return PreparedProduct(
-        path=path,
+        filename=filename,
         data=data,
         dq=dq,
         jump_indices=jump_indices,
@@ -86,34 +86,7 @@ def prepare_model(model, path: str | Path, *, copy_arrays: bool = False) -> Prep
 def prepare_file(path: str | Path) -> PreparedProduct:
     """Read an L2 image and return arrays independent of its closed model."""
     with rdm.open(path) as model:
-        return prepare_model(model, path, copy_arrays=True)
-
-
-def download_product(mission, dataset: str, filename: str, download_dir: str | Path) -> Path:
-    """Download an exact product associated with a MAST dataset."""
-    products = mission.get_unique_product_list(dataset)
-    matches = products[products["filename"] == filename]
-    if len(matches) != 1:
-        raise ValueError(
-            f"{dataset}: expected one MAST product named {filename}, found {len(matches)}"
-        )
-    manifest = mission.download_products(matches, download_dir=download_dir, verbose=False)
-    if manifest is None or len(manifest) != 1:
-        raise RuntimeError(f"{filename}: MAST did not return a download result")
-    entry = manifest[0]
-    if entry["Status"] not in ("COMPLETE", "SKIPPED"):
-        raise RuntimeError(f"{filename}: download failed: {entry['Message']}")
-    path = Path(entry["Local Path"])
-    if not path.is_file():
-        raise FileNotFoundError(f"{filename}: downloaded file not found at {path}")
-    return path
-
-
-def prepare_discovered_product(
-    mission, product: DiscoveredProduct, download_dir: str | Path
-) -> PreparedProduct:
-    """Download an exact discovered product from MAST and prepare it."""
-    return prepare_file(download_product(mission, product.dataset, product.filename, download_dir))
+        return prepare_model(model, copy_arrays=True)
 
 
 def main() -> None:
