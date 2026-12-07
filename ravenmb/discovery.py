@@ -45,7 +45,9 @@ def previous_utc_day(now: datetime | None = None) -> date:
 
 def _utc_datetime(value: object) -> datetime:
     if value is None or str(value).strip() in ("", "--"):
-        raise ValueError("MAST returned a missing file creation time")
+        print(f"MAST returned a missing time, value: {value}")
+        #raise ValueError("MAST returned a missing file creation time")
+        return None
     try:
         parsed = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
     except ValueError as exc:
@@ -75,43 +77,41 @@ def discover_products(mission, day: date) -> list[DiscoveredProduct]:
         f"{start.strftime('%Y-%m-%d %H:%M:%S')}.."
         f"{end.strftime('%Y-%m-%d %H:%M:%S')}"
     )
-    date_range = ('2026-11-09 00:00:00..2026-11-10 00:00:00') # for testing
+    
     results = []
     seen = set()
     offset = 0
     while True:
         rows = mission.query_criteria(
-            productLevel=2,
+            productLevel='2',
             exposure_type="WFI_IMAGE",
-            optical_element=["!DARK", "!PRISM", "!GRISM"],
-            filedate=date_range,
+            optical_element=["F062", "F087", "F106", "F129",
+                             "F146", "F158", "F184", "F213"],
+            exposure_start_time=date_range,
             select_cols=list(QUERY_COLUMNS),
-            sort_by=["fileSetName", "detector", "optical_element", "exposure_start_time"],
             limit=PAGE_SIZE,
             offset=offset,
         )
         for row in rows:
             created = _utc_datetime(row["filedate"])
             started = _utc_datetime(row["exposure_start_time"])
-            #if not start <= started < end:
-            #    continue
             dataset = _required_text(row, "fileSetName")
             detector = _required_text(row, "detector")
             optical_element = _required_text(row, "optical_element")
             filename = dataset + '_cal.asdf'
             key = (dataset, detector, optical_element)
             if key in seen:
-                raise ValueError(f"Duplicate MAST search result for {key}")
-            seen.add(key)
+                LOG.warning(f"Duplicate MAST search result for {key}")
+            else:
+                seen.add(key)
 
             results.append(
                 DiscoveredProduct(filename, dataset, started, created, detector, optical_element)
             )
         if len(rows) < PAGE_SIZE:
             break
-        else:
-            LOG.info("Breaking early for testing")
-            break
+        LOG.info(f"L. Read in {len(results)} files but have not finished query. Continuing")
+        print(f"p. Read in {len(results)} files but have not finished query. Continuing")
         offset += len(rows)
         
     LOG.info("Found %d calibrated products created on %s UTC", len(results), day)
