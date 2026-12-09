@@ -85,8 +85,6 @@ def discover_products(mission, day: date) -> list[DiscoveredProduct]:
         rows = mission.query_criteria(
             productLevel='2',
             exposure_type="WFI_IMAGE",
-            optical_element=["F062", "F087", "F106", "F129",
-                             "F146", "F158", "F184", "F213"],
             exposure_start_time=date_range,
             select_cols=list(QUERY_COLUMNS),
             limit=PAGE_SIZE,

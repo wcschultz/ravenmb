@@ -80,12 +80,8 @@ def main() -> None:
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 
-    token = os.environ.get("MAST_API_TOKEN")
-    if not token:
-        raise RuntimeError("Set MAST_API_TOKEN to a valid MAST API token")
     use_latest_crds_context()
     mission = MastMissions(mission="roman")
-    mission.login(token=token)
     for product in discover_products(mission, args.date or previous_utc_day()):
         result = process_product(mission, product, args.download_dir, args.detection)
         for fit in result.fits:

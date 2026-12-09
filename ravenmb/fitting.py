@@ -26,6 +26,7 @@ class TrackFit:
     flux_error_electrons_per_second: float
     chi2_best: float
     chi2_static: float
+    candidate_index: int
 
 
 def _initial_guess(candidate: Candidate, read_pattern, bounds) -> list[float]:
@@ -148,7 +149,7 @@ def fit_candidates(
         
         fits_out = []
         prev_cand_time = time.perf_counter()
-        for candidate in candidates:
+        for candidate_index, candidate in enumerate(candidates):
             bounds = _bounds(candidate, shape)
             y1, y2, x1, x2 = bounds
             # ePSF computed nearest the center of the candidate region.
@@ -219,12 +220,19 @@ def fit_candidates(
             if not np.isfinite(values).all():
                 print(f"Non-finite fit result in candidate region {bounds}")
                 continue
+            if track.flux < 0:
+                print(f"Negative flux fit result in candidate region {bounds}")
+                continue
 
             chi2_best = np.asarray(track.chisq_best)
             chi2_static = np.asarray(track.chisq_static)
-            if not np.isfinite(chi2_best).all() or not np.isfinite(chi2_static).all():
+            if np.all(~np.isfinite(chi2_best)) or np.all(~np.isfinite(chi2_static)):
                 print(f"Non-finite fit quality in candidate region {bounds}")
                 continue
+            elif np.nansum(chi2_static) <= np.nansum(chi2_best):
+                print(f"Fitting moving source was no better than a static background for candidate region {bounds}")
+                continue
+                
             params = list(track.params)
             params[2] += x1
             params[3] += y1
@@ -236,6 +244,7 @@ def fit_candidates(
                     float(track.flux_err),
                     float(np.nansum(chi2_best)),
                     float(np.nansum(chi2_static)),
+                    int(candidate_index),
                 )
             )
 
