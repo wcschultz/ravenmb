@@ -12,11 +12,6 @@ from roman_datamodels.dqflags import group, pixel
 from ravenmb.detection import Candidate
 from ravenmb.prepare import PreparedProduct
 
-# Reject a candidate when a fully masked pixel is this close to its track.
-_TRACK_MASK_RADIUS = 2.0
-# Read-noise inflation factor used to statistically neutralize masked pixels.
-_MASK_NOISE_FACTOR = 1e6
-
 
 @dataclass(frozen=True)
 class TrackFit:
@@ -75,6 +70,7 @@ def fit_candidates(
     start_time = time.perf_counter()
     from moving_source.movingsource import MovingTrack
     from romancal.pipeline import ExposurePipeline
+    from ravenmb._cutout_linearity import linearize_cutouts
 
     import_time = time.perf_counter()
     print(f"imports took: {import_time - start_time}")
@@ -83,7 +79,7 @@ def fit_candidates(
     with ExitStack() as stack:
         ramp = stack.enter_context(ramp_model)
         step_start_time = time.perf_counter()
-        for name in ("dq_init", "saturation", "refpix", "dark_decay", "wfi18_transient", "linearity"):
+        for name in ("dq_init", "saturation", "refpix", "dark_decay", "wfi18_transient"):
             result = getattr(pipeline, name).run(ramp)
             if result is not ramp:
                 ramp.close()
@@ -148,10 +144,14 @@ def fit_candidates(
         
         ref_time = time.perf_counter()
         print(f"reference file import took: {ref_time - pipe_time}")
+
+        # perform cutout linearization
+        bounds_list = [_bounds(candidate, shape) for candidate in candidates]
+        cutout_ramps = linearize_cutouts(ramp, bounds_list)
         
         fits_out = []
         prev_cand_time = time.perf_counter()
-        for candidate_index, candidate in enumerate(candidates):
+        for candidate_index, (cutout_ramp, candidate) in enumerate(zip(cutout_ramps, candidates)):
             bounds = _bounds(candidate, shape)
             y1, y2, x1, x2 = bounds
             # ePSF computed nearest the center of the candidate region.
@@ -168,7 +168,7 @@ def fit_candidates(
                 for values in (gain_cut, readnoise_cut, flat_cut)
             ):
                 raise ValueError(f"Invalid gain, read noise or flat in candidate region {bounds}")
-            cube = np.array(ramp.data[:, ramp_slice[0], ramp_slice[1]], dtype=float, copy=True)
+            cube = np.array(cutout_ramp.data, dtype=float, copy=True)
             cube *= gain_cut
             noise_cut = readnoise_cut * gain_cut
             flat_cut *= gain_cut
@@ -241,7 +241,7 @@ def fit_candidates(
                 print(f"Best chi-squared is not significantly better than static chi-squared for candidate region {bounds}: {chi2_ratio >= .8}")
                 continue
 
-            save_plot_filename = save_candidate_plot(track, candidate, bounds, image_model, ramp.data, chi2_ratio)
+            save_plot_filename = save_candidate_plot(track, candidate, bounds, image_model, cutout_ramp.data, chi2_ratio)
 
             params = list(track.params)
             params[2] += x1
@@ -265,7 +265,7 @@ def fit_candidates(
             prev_cand_time = cand_time
         return fits_out
 
-def save_candidate_plot(track, candidate, bounds, l2_dm, l1_data, chi2_ratio):
+def save_candidate_plot(track, candidate, bounds, l2_dm, cutout_ramp_data, chi2_ratio):
     import matplotlib.pyplot as plt
     from matplotlib.colors import LogNorm
     mj_sr = track.flux * l2_dm.meta.photometry.conversion_megajanskys
@@ -310,7 +310,7 @@ def save_candidate_plot(track, candidate, bounds, l2_dm, l1_data, chi2_ratio):
     axs[0].grid(alpha=0.3)
     show_image(
         axs[1],
-        np.sum(jump_grid, axis=0)[min_jump_inds[1]:, min_jump_inds[2]:],
+        np.sum(jump_grid, axis=0)[i1:i2, j1:j2],
         'Jump indices',
         log=False,
     )
@@ -325,8 +325,8 @@ def save_candidate_plot(track, candidate, bounds, l2_dm, l1_data, chi2_ratio):
     show_image(axs[5], jumps[i1-4:i2-4, j1-4:j2-4], 'L2 jump flags', log=False)
 
     # Raw ramp snapshots
-    show_image(axs[6], l1_data[-1, i1:i2, j1:j2], 'L1 (last resultant)')
-    show_image(axs[7], l1_data[l1_data.shape[0] // 2, i1:i2, j1:j2], 'L1 (middle resultant)')
+    show_image(axs[6], cutout_ramp_data[-1, i1:i2, j1:j2], 'L1 (last resultant)')
+    show_image(axs[7], cutout_ramp_data[cutout_ramp_data.shape[0] // 2, i1:i2, j1:j2], 'L1 (middle resultant)')
 
     fig.suptitle(
         f"Candidate y[{i1}:{i2}], x[{j1}:{j2}]   |   "
