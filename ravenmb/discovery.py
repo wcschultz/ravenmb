@@ -156,6 +156,12 @@ def discover_products_from_visit(mission, visit_id: str) -> list[DiscoveredProdu
     LOG.info("Found %d calibrated products created on %s UTC", len(results), day)
     return results
 
+def discover_products(mission, input: str|date) -> list[DiscoveredProduct]:
+    if isinstance(input, str):
+        return discover_products_from_visit(mission, input)
+    if isinstance(input, date):
+        return discover_products_from_date(mission, input)
+    raise ValueError("Input must be either a visit_id (str) or a date (datetime object)")
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
