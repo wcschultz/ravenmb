@@ -64,7 +64,7 @@ def _required_text(row, column: str) -> str:
     return value
 
 
-def discover_products(mission, day: date) -> list[DiscoveredProduct]:
+def discover_products_from_date(mission, day: date) -> list[DiscoveredProduct]:
     """Return calibrated WFI imaging products created during *day* in UTC.
 
     The mission argument is a configured ``MastMissions`` instance. MAST's
@@ -86,6 +86,47 @@ def discover_products(mission, day: date) -> list[DiscoveredProduct]:
             productLevel='2',
             exposure_type="WFI_IMAGE",
             exposure_start_time=date_range,
+            select_cols=list(QUERY_COLUMNS),
+            limit=PAGE_SIZE,
+            offset=offset,
+        )
+        for row in rows:
+            created = _utc_datetime(row["filedate"])
+            started = _utc_datetime(row["exposure_start_time"])
+            dataset = _required_text(row, "fileSetName")
+            detector = _required_text(row, "detector")
+            optical_element = _required_text(row, "optical_element")
+            filename = dataset + '_cal.asdf'
+            key = (dataset, detector, optical_element)
+            if key in seen:
+                LOG.warning(f"Duplicate MAST search result for {key}")
+            else:
+                seen.add(key)
+
+            results.append(
+                DiscoveredProduct(filename, dataset, started, created, detector, optical_element)
+            )
+        if len(rows) < PAGE_SIZE:
+            break
+        LOG.info(f"L. Read in {len(results)} files but have not finished query. Continuing")
+        print(f"p. Read in {len(results)} files but have not finished query. Continuing")
+        offset += len(rows)
+        
+    LOG.info("Found %d calibrated products created on %s UTC", len(results), day)
+    return results
+
+def discover_products_from_visit(mission, visit_id: str) -> list[DiscoveredProduct]:
+    """Return calibrated WFI imaging products associated with the given *visit_id*.
+
+    The mission argument is a configured ``MastMissions`` instance.
+    """
+    
+    results = []
+    seen = set()
+    offset = 0
+    while True:
+        rows = mission.query_criteria(
+            fileSetName=f'r{visit_id}*',
             select_cols=list(QUERY_COLUMNS),
             limit=PAGE_SIZE,
             offset=offset,
