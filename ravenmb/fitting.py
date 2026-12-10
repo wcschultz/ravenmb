@@ -330,7 +330,7 @@ def save_candidate_plot(track, candidate, bounds, l2_dm, l1_data, chi2_ratio):
         fontsize=13,
     )
 
-    plotting_dir = Path('../candidate_fit_plots')
+    plotting_dir = Path('candidate_fit_plots')
     if plotting_dir.exists() is False:
         plotting_dir.mkdir(parents=True)
     candidate_plot_filename = plotting_dir / f"{candidate.filename.strip('_cal.asdf')}_candidate_y{i1}-{i2}_x{j1}-{j2}.png"
