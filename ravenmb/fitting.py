@@ -148,6 +148,9 @@ def fit_candidates(
         # perform cutout linearization
         bounds_list = [_bounds(candidate, shape) for candidate in candidates]
         cutout_ramps = linearize_cutouts(ramp, bounds_list)
+
+        cutout_time = time.perf_counter()
+        print(f"cutout linearization took: {cutout_time - ref_time}")
         
         fits_out = []
         prev_cand_time = time.perf_counter()
