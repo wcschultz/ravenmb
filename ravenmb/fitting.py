@@ -269,7 +269,11 @@ def save_candidate_plot(track, candidate, bounds, l2_dm, l1_data, chi2_ratio):
     import matplotlib.pyplot as plt
     from matplotlib.colors import LogNorm
     mj_sr = track.flux * l2_dm.meta.photometry.conversion_megajanskys
+    mj_sr_err = track.flux_err * l2_dm.meta.photometry.conversion_megajanskys
     ab_mag = -6.1 - 2.5*np.log10(mj_sr*l2_dm.meta.photometry.pixel_area)
+    ujy = mj_sr*l2_dm.meta.photometry.pixel_area * 1e12
+    ujy_err = mj_sr_err*l2_dm.meta.photometry.pixel_area * 1e12
+
     # calculating speed
     speed_pr = track.params[1] # pixel / read
     speed_mas = speed_pr / l2_dm.meta.exposure.frame_time * 110 #mas/pixel assumption # TODO: verify conversion from pixel/read to mas/s to not be hardcoded
@@ -324,7 +328,7 @@ def save_candidate_plot(track, candidate, bounds, l2_dm, l1_data, chi2_ratio):
 
     fig.suptitle(
         f"Candidate y[{i1}:{i2}], x[{j1}:{j2}]   |   "
-        f"AB mag = {ab_mag:.2f}   |   "
+        f"uJy = {ujy:.2f} +- {ujy_err:.2f}   |   "
         f"speed = {speed_mas:.1f} mas/s   |   "
         f"$\\chi^2$ best/static = {chi2_ratio:.3f}",
         fontsize=13,
@@ -333,8 +337,13 @@ def save_candidate_plot(track, candidate, bounds, l2_dm, l1_data, chi2_ratio):
     plotting_dir = Path('candidate_fit_plots')
     if plotting_dir.exists() is False:
         plotting_dir.mkdir(parents=True)
-    candidate_plot_filename = plotting_dir / f"{candidate.filename.strip('_cal.asdf')}_candidate_y{i1}-{i2}_x{j1}-{j2}.png"
-    fig.savefig(candidate_plot_filename, dpi=150, bbox_inches='tight')
+    candidate_plot_filename = plotting_dir / f"{candidate.filename.removesuffix('_cal.asdf')}_candidate_y{i1}-{i2}_x{j1}-{j2}.jpg"
+    fig.savefig(
+        candidate_plot_filename,
+        dpi=100,
+        bbox_inches='tight',
+        pil_kwargs={'quality': 85, 'optimize': True},
+    )
     plt.close(fig)
 
     return candidate_plot_filename
