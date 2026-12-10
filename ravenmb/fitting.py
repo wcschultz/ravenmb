@@ -285,7 +285,7 @@ def save_candidate_plot(track, candidate, bounds, l2_dm, l1_data, chi2_ratio):
 
     i1, i2, j1, j2 = bounds
 
-    fig, axs = plt.subplots(2, 4, figsize=(14, 7), constrained_layout=True)
+    fig, axs = plt.subplots(2, 4, figsize=(9.5, 4.75), constrained_layout=True)
     axs = axs.ravel()
 
     def show_image(ax, image, title, log=True):
@@ -295,16 +295,18 @@ def save_candidate_plot(track, candidate, bounds, l2_dm, l1_data, chi2_ratio):
             norm=LogNorm() if log else None,
             interpolation='nearest',
         )
-        ax.set_title(title)
+        ax.set_title(title, fontsize=9)
         ax.set_xticks([])
         ax.set_yticks([])
-        fig.colorbar(im, ax=ax, shrink=0.85)
+        cbar = fig.colorbar(im, ax=ax, shrink=0.8)
+        cbar.ax.tick_params(labelsize=7)
 
     # Candidate jump diagnostics
     axs[0].plot(np.sum(jump_grid, axis=(1, 2)), '.-')
-    axs[0].set_title('Jumps per resultant')
-    axs[0].set_xlabel('Resultant number')
-    axs[0].set_ylabel('# jumps')
+    axs[0].set_title('Jumps per resultant', fontsize=9)
+    axs[0].set_xlabel('Resultant number', fontsize=8)
+    axs[0].set_ylabel('# jumps', fontsize=8)
+    axs[0].tick_params(labelsize=7)
     axs[0].grid(alpha=0.3)
     show_image(
         axs[1],
@@ -331,7 +333,7 @@ def save_candidate_plot(track, candidate, bounds, l2_dm, l1_data, chi2_ratio):
         f"uJy = {ujy:.2f} +- {ujy_err:.2f}   |   "
         f"speed = {speed_mas:.1f} mas/s   |   "
         f"$\\chi^2$ best/static = {chi2_ratio:.3f}",
-        fontsize=13,
+        fontsize=10,
     )
 
     plotting_dir = Path('candidate_fit_plots')
@@ -342,7 +344,7 @@ def save_candidate_plot(track, candidate, bounds, l2_dm, l1_data, chi2_ratio):
         candidate_plot_filename,
         dpi=100,
         bbox_inches='tight',
-        pil_kwargs={'quality': 85, 'optimize': True},
+        pil_kwargs={'quality': 80, 'optimize': True},
     )
     plt.close(fig)
 
