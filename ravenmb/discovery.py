@@ -153,7 +153,7 @@ def discover_products_from_visit(mission, visit_id: str) -> list[DiscoveredProdu
         print(f"p. Read in {len(results)} files but have not finished query. Continuing")
         offset += len(rows)
         
-    LOG.info("Found %d calibrated products created on %s UTC", len(results), day)
+    LOG.info("Found %d calibrated products from visit_id = %s ", len(results), visit_id)
     return results
 
 def discover_products(mission, input: str|date) -> list[DiscoveredProduct]:
