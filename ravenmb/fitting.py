@@ -147,7 +147,12 @@ def fit_candidates(
 
         # perform cutout linearization
         bounds_list = [_bounds(candidate, shape) for candidate in candidates]
-        cutout_ramps = linearize_cutouts(ramp, bounds_list)
+        # bounds are L2 science-frame; linearize_cutouts expects full-frame
+        # windows including the 4-pixel reference border.
+        full_frame_windows = [
+            (y1 + 4, y2 + 4, x1 + 4, x2 + 4) for y1, y2, x1, x2 in bounds_list
+        ]
+        cutout_ramps = linearize_cutouts(ramp, full_frame_windows)
 
         cutout_time = time.perf_counter()
         print(f"cutout linearization took: {cutout_time - ref_time}")
@@ -292,10 +297,10 @@ def save_candidate_plot(track, candidate, bounds, l2_dm, cutout_ramp_data, chi2_
     speed_pr = track.params[1] # pixel / read
     speed_mas = speed_pr / l2_dm.meta.exposure.frame_time * 110 #mas/pixel assumption # TODO: verify conversion from pixel/read to mas/s to not be hardcoded
 
-    jump_shape = tuple(cutout_ramp_data.shape[0], 4096, 4096)
+    # jump_indices are (resultant, y, x) in L2 science-frame coordinates
+    jump_shape = (int(candidate.jump_indices[:, 0].max()) + 1, *l2_dm.data.shape)
     jump_grid = np.zeros(jump_shape, dtype=int)
     jump_grid[tuple(candidate.jump_indices.T)] = 1
-    min_jump_inds = candidate.jump_indices.min(axis=0)
 
     i1, i2, j1, j2 = bounds
 
@@ -334,9 +339,9 @@ def save_candidate_plot(track, candidate, bounds, l2_dm, cutout_ramp_data, chi2_
     show_image(axs[3], track.static_countrate, 'Static flux')
 
     # Calibrated image and its jump flags
-    show_image(axs[4], l2_dm.data[i1-4:i2-4, j1-4:j2-4], 'L2 image')
+    show_image(axs[4], l2_dm.data[i1:i2, j1:j2], 'L2 image')
     jumps = ((l2_dm.dq & pixel.JUMP_DET) != 0) & ((l2_dm.dq & pixel.DO_NOT_USE) == 0)
-    show_image(axs[5], jumps[i1-4:i2-4, j1-4:j2-4], 'L2 jump flags', log=False)
+    show_image(axs[5], jumps[i1:i2, j1:j2], 'L2 jump flags', log=False)
 
     # Raw ramp snapshots
     show_image(axs[6], cutout_ramp_data[-1, :,:], 'L1 (last resultant)')
