@@ -6,6 +6,7 @@ The input model is not modified.
 """
 
 import numpy as np
+from dataclasses import dataclass
 import roman_datamodels.datamodels as rdd
 from roman_datamodels.dqflags import group, pixel
 from stcal.linearity.linearity import linearity_correction
@@ -29,6 +30,13 @@ def _cutout_inl(lookup, tables, x0):
 
     return correct
 
+@dataclass(frozen=True)
+class CutoutModel:
+    data: np.ndarray
+    groupdq: np.ndarray
+    pixeldq: np.ndarray
+    pixeldq2: np.ndarray
+    window: tuple[int, int, int, int]
 
 def linearize_cutouts(model, windows):
     """
@@ -106,7 +114,7 @@ def linearize_cutouts(model, windows):
             groupdq[bad] |= group.DO_NOT_USE
 
             results.append(
-                dict(
+                CutoutModel(
                     data=data,
                     groupdq=groupdq,
                     pixeldq=pixeldq,
