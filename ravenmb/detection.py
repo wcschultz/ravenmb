@@ -1,0 +1,120 @@
+"""Find candidate tracks in Roman image and resultant-level DQ data."""
+
+from dataclasses import dataclass
+
+import cv2
+import numpy as np
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
+from scipy.spatial import cKDTree
+from skimage.measure import label, regionprops
+from skimage.morphology import skeletonize
+
+from ravenmb.prepare import PreparedProduct
+
+
+@dataclass(frozen=True)
+class Candidate:
+    filename: str
+    endpoints: tuple[float, float, float, float]
+    jump_indices: np.ndarray
+
+
+def _hough_lines(dq: np.ndarray) -> list[tuple[float, float, float, float]]:
+    jumps = ((dq & 4) != 0) & ((dq & 1) == 0)
+    skeleton = skeletonize(jumps)
+    cleaned = np.zeros(dq.shape, dtype=np.uint8)
+    for region in regionprops(label(skeleton, connectivity=2)):
+        if region.area >= 15 and region.eccentricity > 0.9:
+            cleaned[tuple(region.coords.T)] = 255
+    raw = cv2.HoughLinesP(
+        cleaned, rho=1, theta=np.pi / 180, threshold=10, minLineLength=15, maxLineGap=5
+    )
+    if raw is None:
+        return []
+
+    lines = []
+    for x1, y1, x2, y2 in raw.reshape(-1, 4):
+        length = max(2, int(np.hypot(x2 - x1, y2 - y1)))
+        distances = []
+        for x, y in zip(
+            np.linspace(x1, x2, length).astype(int),
+            np.linspace(y1, y2, length).astype(int),
+        ):
+            x0, y0 = max(0, x - 2), max(0, y - 2)
+            yy, xx = np.nonzero(skeleton[y0 : y + 3, x0 : x + 3])
+            distances.append(np.min(np.hypot(xx + x0 - x, yy + y0 - y)) if len(xx) else 5.0)
+        if np.sqrt(np.mean(np.square(distances))) <= 1.1:
+            lines.append((float(x1), float(y1), float(x2), float(y2)))
+    return lines
+
+
+def _clusters(jump_indices: np.ndarray, dq: np.ndarray) -> list[np.ndarray]:
+    if not len(jump_indices):
+        return []
+    valid = (dq[jump_indices[:, 1], jump_indices[:, 2]] & 1) == 0
+    points = np.unique(jump_indices[valid], axis=0)
+    if not len(points):
+        return []
+    pairs = cKDTree(points).query_pairs(1, p=np.inf, output_type="ndarray")
+    graph = coo_matrix(
+        (np.ones(len(pairs), dtype=np.uint8), (pairs[:, 0], pairs[:, 1])),
+        shape=(len(points), len(points)),
+    ).tocsr()
+    _, labels = connected_components(graph, directed=False)
+    order = np.argsort(labels)
+    groups = np.split(order, np.flatnonzero(np.diff(labels[order])) + 1)
+    return [
+        points[indices]
+        for indices in groups
+        if len(indices) >= 50 and np.unique(points[indices, 0]).size >= 4
+    ]
+
+
+def _cluster_line(points: np.ndarray) -> tuple[float, float, float, float]:
+    xy = points[:, [2, 1]].astype(float)
+    center = xy.mean(axis=0)
+    _, _, vectors = np.linalg.svd(xy - center, full_matrices=False)
+    direction = vectors[0]
+    projection = (xy - center) @ direction
+    start = center + direction * projection.min()
+    end = center + direction * projection.max()
+    return (start[0], start[1], end[0], end[1])
+
+
+def _points_near_line(points: np.ndarray, line: tuple[float, ...]) -> np.ndarray:
+    x1, y1, x2, y2 = line
+    vector = np.array([x2 - x1, y2 - y1])
+    length_squared = vector @ vector
+    if length_squared == 0 or not len(points):
+        return points[:0]
+    xy = points[:, [2, 1]].astype(float)
+    t = np.clip(((xy - [x1, y1]) @ vector) / length_squared, 0, 1)
+    distance = np.linalg.norm(xy - ([x1, y1] + t[:, None] * vector), axis=1)
+    return points[distance <= 2]
+
+
+def find_candidates(prepared: PreparedProduct, mode: str = "overlap") -> list[Candidate]:
+    """Detect tracks using 2D Hough lines, 3D clusters, or their overlap."""
+    if mode not in {"hough", "cluster", "overlap"}:
+        raise ValueError(f"Unknown detection mode: {mode}")
+    lines = _hough_lines(prepared.dq) if mode != "cluster" else []
+    clusters = _clusters(prepared.jump_indices, prepared.dq) if mode != "hough" else []
+    if mode == "hough":
+        points = prepared.jump_indices
+        valid = (prepared.dq[points[:, 1], points[:, 2]] & 1) == 0
+        return [
+            Candidate(prepared.filename, line, _points_near_line(points[valid], line))
+            for line in lines
+        ]
+    if mode == "cluster":
+        return [Candidate(prepared.filename, _cluster_line(cluster), cluster) for cluster in clusters]
+    results = []
+    for cluster in clusters:
+        ymin, xmin = cluster[:, 1:].min(axis=0)
+        ymax, xmax = cluster[:, 1:].max(axis=0)
+        for line in lines:
+            xmid, ymid = (line[0] + line[2]) / 2, (line[1] + line[3]) / 2
+            if xmin <= xmid <= xmax and ymin <= ymid <= ymax:
+                results.append(Candidate(prepared.filename, line, cluster))
+    return results

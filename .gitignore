@@ -1,0 +1,5 @@
+reprocessed_data/*.asdf
+.ipynb*
+mast_api_token*
+moving_source/*
+*__pycache__*
