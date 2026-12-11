@@ -281,7 +281,7 @@ def save_candidate_plot(track, candidate, bounds, l2_dm, cutout_ramp_data, chi2_
     speed_pr = track.params[1] # pixel / read
     speed_mas = speed_pr / l2_dm.meta.exposure.frame_time * 110 #mas/pixel assumption # TODO: verify conversion from pixel/read to mas/s to not be hardcoded
 
-    jump_shape = tuple(candidate.jump_indices.max(axis=0) + 1)
+    jump_shape = tuple(cutout_ramp_data.shape[0], 4096, 4096)
     jump_grid = np.zeros(jump_shape, dtype=int)
     jump_grid[tuple(candidate.jump_indices.T)] = 1
     min_jump_inds = candidate.jump_indices.min(axis=0)
