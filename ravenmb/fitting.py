@@ -328,8 +328,8 @@ def save_candidate_plot(track, candidate, bounds, l2_dm, cutout_ramp_data, chi2_
     show_image(axs[5], jumps[i1-4:i2-4, j1-4:j2-4], 'L2 jump flags', log=False)
 
     # Raw ramp snapshots
-    show_image(axs[6], cutout_ramp_data[-1, i1:i2, j1:j2], 'L1 (last resultant)')
-    show_image(axs[7], cutout_ramp_data[cutout_ramp_data.shape[0] // 2, i1:i2, j1:j2], 'L1 (middle resultant)')
+    show_image(axs[6], cutout_ramp_data[-1, :,:], 'L1 (last resultant)')
+    show_image(axs[7], cutout_ramp_data[cutout_ramp_data.shape[0] // 2, :,:], 'L1 (middle resultant)')
 
     fig.suptitle(
         f"Candidate y[{i1}:{i2}], x[{j1}:{j2}]   |   "
