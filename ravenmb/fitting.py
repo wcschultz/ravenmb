@@ -155,6 +155,7 @@ def fit_candidates(
         fits_out = []
         prev_cand_time = time.perf_counter()
         for candidate_index, (cutout_ramp, candidate) in enumerate(zip(cutout_ramps, candidates)):
+            cand_start_time = time.perf_counter()
             bounds = _bounds(candidate, shape)
             y1, y2, x1, x2 = bounds
             # ePSF computed nearest the center of the candidate region.
@@ -194,6 +195,9 @@ def fit_candidates(
                 noise_cut,
                 flat=flat_cut,
             )
+
+            first_fit_end_time = time.perf_counter()
+            print(f"({candidate_index}) First fit took: {first_fit_end_time - cand_start_time}")
         
             # Crudely mask jumps.  Estimate photon noise using the median count rate for 
             # each pixel plus the initial estimate of the moving object.
@@ -221,6 +225,10 @@ def fit_candidates(
                 noise_cut,
                 flat=flat_cut,
             )
+
+            second_fit_end_time = time.perf_counter()
+            print(f"({candidate_index}) Second fit took: {second_fit_end_time - first_fit_end_time}")
+
             values = [*track.params, track.flux, track.flux_err]
             if not np.isfinite(values).all():
                 print(f"Non-finite fit result in candidate region {bounds}")
@@ -245,6 +253,9 @@ def fit_candidates(
                 continue
 
             save_plot_filename = save_candidate_plot(track, candidate, bounds, image_model, cutout_ramp.data, chi2_ratio)
+
+            plot_time = time.perf_counter()
+            print(f"({candidate_index}) Plotting took: {plot_time - second_fit_end_time}")
 
             params = list(track.params)
             params[2] += x1
