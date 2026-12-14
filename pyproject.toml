@@ -10,7 +10,7 @@ requires-python = ">=3.13"
 dependencies = [
     "astroquery @ git+https://github.com/snbianco/astroquery.git@2026.3",
     "romancal==1.2.0",
-    "moving_source @ git+https://github.com/<your-username>/moving_source.git@<branch-or-commit>",
+    "moving_source @ git+https://github.com/wcschultz/moving_source.git@pip-install",
     "matplotlib",
     "opencv-python",
     "ipython",
@@ -21,3 +21,6 @@ dependencies = [
     "tqdm",
     "ipywidgets",
 ]
+
+[tool.setuptools]
+packages = ["ravenmb"]
