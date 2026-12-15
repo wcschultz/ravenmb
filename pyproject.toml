@@ -10,7 +10,7 @@ requires-python = ">=3.13"
 dependencies = [
     "astroquery @ git+https://github.com/snbianco/astroquery.git@2026.3",
     "romancal==1.2.0",
-    "movingsource @ git+https://github.com/wcschultz/moving_source.git@ravenmb",
+    "moving_source @ git+https://github.com/wcschultz/moving_source.git@ravenmb",
     "matplotlib",
     "opencv-python",
     "ipython",
