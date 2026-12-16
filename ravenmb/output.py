@@ -84,8 +84,8 @@ def get_start_offset(start_pixel, detector, frame_time, num_gw_cycle_per_read=16
 
     return offset * u.s
 
-def calculate_positions_and_velocities(track, image_model, short=False):
-    start_pixel = np.array([track.params[2], track.params[3]])
+def calculate_positions_and_velocities(track, image_model, bounds, short=False):
+    start_pixel = np.array([track.params[2] + bounds[0], track.params[3] + bounds[2]])
     pixel_unit_vector = np.array([np.sin(track.params[0]), np.cos(track.params[0])])
     track_length = track.params[1] / image_model.meta.exposure.frame_time * image_model.meta.exposure.exposure_time
     end_pixel = start_pixel + track_length * pixel_unit_vector
@@ -105,18 +105,18 @@ def calculate_positions_and_velocities(track, image_model, short=False):
 
     start_time += get_start_offset(start_pixel, image_model.meta.instrument.detector, image_model.meta.exposure.frame_time)
     
-    end_time = start_time + image_model.meta.exposure.exposure_time
+    end_time = start_time + image_model.meta.exposure.exposure_time*u.s
 
     # Calculate velocities
     pixel_speed = track.params[1] / image_model.meta.exposure.frame_time
     pixel_velocity = pixel_speed * pixel_unit_vector
 
-    angular_speed = (ecliptic_start_coord.separation(ecliptic_end_coord).arcsec*1000) / (end_time - start_time).to(u.s) # in mas/s
+    angular_speed = (ecliptic_start_coord.separation(ecliptic_end_coord).arcsec*1000) / (end_time - start_time).to_value(u.s) # in mas/s
     delta_lon = ecliptic_end_coord.lon.arcsec - ecliptic_start_coord.lon.arcsec
     mean_lon = (ecliptic_start_coord.lon.deg + ecliptic_end_coord.lon.deg) / 2
     delta_lat = np.sin(mean_lon * np.pi / 180) * (ecliptic_end_coord.lat.arcsec - ecliptic_start_coord.lat.arcsec)
     
-    ecliptic_velocity = np.array([delta_lon, delta_lat]) * 1000 / (end_time - start_time).to(u.s) # in mas/s
+    ecliptic_velocity = np.array([delta_lon, delta_lat]) * 1000 / (end_time - start_time).to_value(u.s) # in mas/s
 
     return dict(
         start_pixel=tuple(start_pixel), 
@@ -140,10 +140,12 @@ def save_candidate_plot(track, candidate, bounds, image_model, cutout_ramp_data,
 
     _, _, ujy, ujy_err, _, _ = track_to_real_fluxes(track, image_model)
 
-    output = calculate_positions_and_velocities(track, image_model)
+    output = calculate_positions_and_velocities(track, image_model, bounds)
     start_pixel = output['start_pixel']
     end_pixel = output['end_pixel']
     speed_angle = output['angular_speed']
+
+    print(f'output: {output}')
 
     jump_shape = (int(candidate.jump_indices[:, 0].max()) + 1, *image_model.data.shape)
     jump_grid = np.zeros(jump_shape, dtype=int)
@@ -166,8 +168,8 @@ def save_candidate_plot(track, candidate, bounds, image_model, cutout_ramp_data,
         colorbar = fig.colorbar(im, ax=ax, shrink=0.8)
         colorbar.ax.tick_params(labelsize=7)
         if add_start_stop:
-            ax.plot(start_pixel[0], start_pixel[1], color='m', marker='+', linestyle='None', markersize=14, markeredgewidth=0.8)
-            ax.plot(end_pixel[0], end_pixel[1], color='r', marker='+', linestyle='None', markersize=14, markeredgewidth=0.8)
+            ax.plot(start_pixel[0]-i1, start_pixel[1]-j1, color='m', marker='+', linestyle='None', markersize=14, markeredgewidth=0.8)
+            ax.plot(end_pixel[0]-i1, end_pixel[1]-j1, color='r', marker='+', linestyle='None', markersize=14, markeredgewidth=0.8)
 
     axs[0].plot(np.sum(jump_grid, axis=(1, 2)), ".-")
     axs[0].set_title("Jumps per resultant", fontsize=9)
