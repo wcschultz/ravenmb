@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=64", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ravenmb"
+version = "0.1.0"
+description = "Roman Astrometry and Velocity Estimation Nexus for Moving Bodies is a Python-based pipeline to find and extract astrometry, photometry, and velocities from moving objects in Roman data."
+requires-python = ">=3.13"
+dependencies = [
+    "astroquery @ git+https://github.com/snbianco/astroquery.git@2026.3",
+    "romancal==1.2.0",
+    "moving_source @ git+https://github.com/wcschultz/moving_source.git@ravenmb",
+    "matplotlib",
+    "opencv-python",
+    "ipython",
+    "scikit-image",
+    "fsspec",
+    "aiohttp",
+    "requests",
+    "tqdm",
+    "ipywidgets",
+]
+
+[tool.setuptools]
+packages = ["ravenmb"]

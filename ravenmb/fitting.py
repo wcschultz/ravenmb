@@ -68,7 +68,7 @@ def fit_candidates(
     ramp_model):
     """Calibrate the paired L1 ramp and fit candidates while L2 remains open."""
     start_time = time.perf_counter()
-    from moving_source.movingsource import MovingTrack
+    from movingsource import MovingTrack
     from romancal.pipeline import ExposurePipeline
     from ravenmb._cutout_linearity import linearize_cutouts
 
