@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 from roman_datamodels.dqflags import pixel
-
+import astropy.units as u
 
 @dataclass(frozen=True)
 class TrackOutput:
@@ -65,29 +65,73 @@ def track_to_real_fluxes(track, image_model):
 
     return dn_per_second, dn_per_second_err, ujy, ujy_err, ab_mag, ab_mag_err
 
-def calculate_start_end_values(track, image_model):
-    start_pixel = np.array([track.params[2], track.params[3]])
+def get_start_offset(start_pixel, detector, frame_time, num_gw_cycle_per_read=16):
+    det_int = int(detector[-2:])
+    if det_int % 3 == 0:
+        det_start_pixel = np.array([
+            4096 - (start_pixel[0]+4),
+            start_pixel[1] + 4
+        ])
+    else:
+        det_start_pixel = np.array([
+            start_pixel[0] + 4,
+            4096 - (start_pixel[1]+4)
+        ])
 
-    pixel_unit_vector = np.array([np.sin(track.params[0]), np.cos(track.params[0])]) # TODO: Check if this is correct
-    print(f'unit vector: {pixel_unit_vector}')
+    time_per_gw = frame_time / num_gw_cycle_per_read
+    offset = int(det_start_pixel[1] / 256) * time_per_gw
+    # TODO: This gets the correction to the correct amplifier read, but it could be improved to get the actual start time of the pixel reset. It just gets complicated with accounting for the guide window readout time and the time to read out specific pixels.
+
+    return offset * u.s
+
+def calculate_positions_and_velocities(track, image_model, short=False):
+    start_pixel = np.array([track.params[2], track.params[3]])
+    pixel_unit_vector = np.array([np.sin(track.params[0]), np.cos(track.params[0])])
     track_length = track.params[1] / image_model.meta.exposure.frame_time * image_model.meta.exposure.exposure_time
     end_pixel = start_pixel + track_length * pixel_unit_vector
 
+    if short:
+        return tuple(start_pixel), tuple(end_pixel)
     # Convert the start and stop positions to RA/Dec using gwcs object
+    ra_dec_start_coord = image_model.meta.wcs.pixel_to_world(start_pixel[0], start_pixel[1])
+    ra_dec_end_coord = image_model.meta.wcs.pixel_to_world(end_pixel[0], end_pixel[1])
 
     # Convert RA/Dec to ecliptic coordinates
+    ecliptic_start_coord = ra_dec_start_coord.transform_to('barycentrictrueecliptic')
+    ecliptic_end_coord = ra_dec_end_coord.transform_to('barycentrictrueecliptic')
 
-    # Estimate timing for start and end positions
+    # Estimate timing for start and end positions (metadata times are astropy Time objects)
+    start_time = image_model.meta.exposure.start_time
 
-    return start_pixel, end_pixel
+    start_time += get_start_offset(start_pixel, image_model.meta.instrument.detector, image_model.meta.exposure.frame_time)
+    
+    end_time = start_time + image_model.meta.exposure.exposure_time
 
-def track_to_real_speeds(track, image_model):
-    # Not yet implemented...
-    speed_pixels = track.params[1] / image_model.meta.exposure.frame_time
-    speed_angle = speed_pixels * 110 # TODO: replace this with real angular conversion factor
+    # Calculate velocities
+    pixel_speed = track.params[1] / image_model.meta.exposure.frame_time
+    pixel_velocity = pixel_speed * pixel_unit_vector
 
-    return speed_pixels, speed_angle
+    angular_speed = (ecliptic_start_coord.separation(ecliptic_end_coord).arcsec*1000) / (end_time - start_time).to(u.s) # in mas/s
+    delta_lon = ecliptic_end_coord.lon.arcsec - ecliptic_start_coord.lon.arcsec
+    mean_lon = (ecliptic_start_coord.lon.deg + ecliptic_end_coord.lon.deg) / 2
+    delta_lat = np.sin(mean_lon * np.pi / 180) * (ecliptic_end_coord.lat.arcsec - ecliptic_start_coord.lat.arcsec)
+    
+    ecliptic_velocity = np.array([delta_lon, delta_lat]) * 1000 / (end_time - start_time).to(u.s) # in mas/s
 
+    return dict(
+        start_pixel=tuple(start_pixel), 
+        end_pixel=tuple(end_pixel),
+        ra_dec_start=(ra_dec_start_coord.ra.deg, ra_dec_start_coord.dec.deg),
+        ra_dec_end=(ra_dec_end_coord.ra.deg, ra_dec_end_coord.dec.deg),
+        ecliptic_start=(ecliptic_start_coord.lon.deg, ecliptic_start_coord.lat.deg),
+        ecliptic_end=(ecliptic_end_coord.lon.deg, ecliptic_end_coord.lat.deg),
+        start_time=start_time,
+        end_time=end_time,
+        pixel_speed=pixel_speed,
+        pixel_velocity=pixel_velocity,
+        angular_speed=angular_speed,
+        ecliptic_velocity=ecliptic_velocity,
+    )
 
 def save_candidate_plot(track, candidate, bounds, image_model, cutout_ramp_data, chi2_ratio):
     """Save a diagnostic plot for a fitted candidate and return its path."""
@@ -96,11 +140,10 @@ def save_candidate_plot(track, candidate, bounds, image_model, cutout_ramp_data,
 
     _, _, ujy, ujy_err, _, _ = track_to_real_fluxes(track, image_model)
 
-    speed_angle = (
-        track.params[1] / image_model.meta.exposure.frame_time * 110
-    )
-
-    start_pixel, end_pixel = calculate_start_end_values(track, image_model)
+    output = calculate_positions_and_velocities(track, image_model)
+    start_pixel = output['start_pixel']
+    end_pixel = output['end_pixel']
+    speed_angle = output['angular_speed']
 
     jump_shape = (int(candidate.jump_indices[:, 0].max()) + 1, *image_model.data.shape)
     jump_grid = np.zeros(jump_shape, dtype=int)
