@@ -52,8 +52,8 @@ class TrackOutput:
 
 # Unit conversions
 def track_to_real_fluxes(track, image_model):
-    dn_per_second = track.flux / track.frame_time
-    dn_per_second_err = track.flux_err / track.frame_time
+    dn_per_second = track.flux / image_model.meta.exposure.frame_time
+    dn_per_second_err = track.flux_err / image_model.meta.exposure.frame_time
     
     mj_sr = dn_per_second * image_model.meta.photometry.conversion_megajanskys
     mj_sr_err = dn_per_second_err * image_model.meta.photometry.conversion_megajanskys
@@ -66,9 +66,10 @@ def track_to_real_fluxes(track, image_model):
     return dn_per_second, dn_per_second_err, ujy, ujy_err, ab_mag, ab_mag_err
 
 def calculate_start_end_values(track, image_model):
-    start_pixel = np.array(track.params[2], track.params[3])
+    start_pixel = np.array([track.params[2], track.params[3]])
 
-    pixel_unit_vector = np.array([np.cos(track.params[0]), np.sin(track.params[0])]) # TODO: Check if this is correct
+    pixel_unit_vector = np.array([np.sin(track.params[0]), np.cos(track.params[0])]) # TODO: Check if this is correct
+    print(f'unit vector: {pixel_unit_vector}')
     track_length = track.params[1] / image_model.meta.exposure.frame_time * image_model.meta.exposure.exposure_time
     end_pixel = start_pixel + track_length * pixel_unit_vector
 
@@ -109,7 +110,7 @@ def save_candidate_plot(track, candidate, bounds, image_model, cutout_ramp_data,
     fig, axs = plt.subplots(2, 4, figsize=(9.5, 4.75), constrained_layout=True)
     axs = axs.ravel()
 
-    def show_image(ax, image, title, log=True, add_start_stop=False):
+    def show_image(ax, image, title, log=True, add_start_stop=True):
         im = ax.imshow(
             image,
             origin="lower",
@@ -122,8 +123,8 @@ def save_candidate_plot(track, candidate, bounds, image_model, cutout_ramp_data,
         colorbar = fig.colorbar(im, ax=ax, shrink=0.8)
         colorbar.ax.tick_params(labelsize=7)
         if add_start_stop:
-            ax.plot(start_pixel[0], start_pixel[1], "g.")
-            ax.plot(end_pixel[0], end_pixel[1], "r.")
+            ax.plot(start_pixel[0], start_pixel[1], color='m', marker='+', linestyle='None', markersize=14, markeredgewidth=0.8)
+            ax.plot(end_pixel[0], end_pixel[1], color='r', marker='+', linestyle='None', markersize=14, markeredgewidth=0.8)
 
     axs[0].plot(np.sum(jump_grid, axis=(1, 2)), ".-")
     axs[0].set_title("Jumps per resultant", fontsize=9)

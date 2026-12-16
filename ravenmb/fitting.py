@@ -25,9 +25,6 @@ class TrackFit:
     candidate_index: int
     candidate_name: str
     plot_filename: str
-    start_mjd: float
-    end_mjd: float
-
 
 def _initial_guess(candidate: Candidate, read_pattern, bounds) -> list[float]:
     points = candidate.jump_indices
@@ -274,16 +271,14 @@ def fit_candidates(
                 TrackFit(
                     bounds=bounds,
                     parameters=tuple(float(value) for value in params),
-                    flux_electrons_per_read=float(track.flux),
-                    flux_error_electrons_per_read=float(track.flux_err),
+                    flux_dn_per_read=float(track.flux),
+                    flux_error_dn_per_read=float(track.flux_err),
                     chi2_best=float(np.nansum(chi2_best)),
                     chi2_static=float(np.nansum(chi2_static)),
                     chi2_ratio=float(chi2_ratio),
                     candidate_index=int(candidate_index),
-                    candidate_name=candidate.filename,
+                    candidate_name=f"MSC{candidate_index:04d}",
                     plot_filename=str(save_plot_filename),
-                    start_mjd=float(track.start_mjd),
-                    end_mjd=float(track.end_mjd),
                 )
             )
 
