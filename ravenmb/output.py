@@ -12,7 +12,6 @@ class TrackOutput:
     """Derived properties and exposure metadata for one fitted track."""
 
     cutout_indices: tuple[int, int, int, int]
-    candidate_list_index: int
     candidate_name: str
 
     chi2_best: float
@@ -127,11 +126,66 @@ def calculate_positions_and_velocities(track, image_model, bounds, short=False):
         ecliptic_end=(ecliptic_end_coord.lon.deg, ecliptic_end_coord.lat.deg),
         start_time=start_time,
         end_time=end_time,
-        pixel_speed=pixel_speed,
-        pixel_velocity=pixel_velocity,
-        angular_speed=angular_speed,
-        ecliptic_velocity=ecliptic_velocity,
+        pixel_speed=float(pixel_speed),
+        pixel_velocity=tuple(pixel_velocity),
+        angular_speed=float(angular_speed),
+        ecliptic_velocity=tuple(ecliptic_velocity),
     )
+
+def save_track_to_json(track, image_model, bounds, output_path):
+    """Save track information to a JSON file."""
+    import json
+
+    dn_p_s, dn_p_s_err, ujy, ujy_err, ab_mag, ab_mag_err = track_to_real_fluxes(track, image_model)
+    output = calculate_positions_and_velocities(track, image_model, bounds)
+
+    chi2_best = np.nansum(track.chisq_best)
+    chi2_static = np.nansum(track.chisq_static)
+    chi2_ratio = chi2_best / chi2_static if chi2_static != 0 else np.nan
+
+    output_class = TrackOutput(
+        cutout_indices=bounds,
+        candidate_name='something',
+
+        chi2_best=chi2_best,
+        chi2_static=chi2_static,
+        chi2_ratio=chi2_ratio,
+
+        flux_density=ujy,
+        flux_denisity_uncertainty=ujy_err,
+        flux=dn_p_s,
+        flux_uncertainty=dn_p_s_err,
+        magnitude=ab_mag,
+        magnitude_uncertainty=ab_mag_err,
+
+        speed_pixels=output['pixel_speed'],
+        velocity_pixels=output['pixel_velocity'],
+        speed_angle=output['angular_speed'],
+        velocity_ecliptic=output['ecliptic_velocity'],
+
+        start_pixel=output['start_pixel'],
+        end_pixel=output['end_pixel'],
+        start_ra_dec=output['ra_dec_start'],
+        end_ra_dec=output['ra_dec_end'],
+        start_ecliptic=output['ecliptic_start'],
+        end_ecliptic=output['ecliptic_end'],
+        start_time=output['start_time'].isot,
+        end_time=output['end_time'].isot,
+        start_mjd=output['start_time'].mjd,
+        end_mjd=output['end_time'].mjd,
+
+        filename=image_model.meta.filename,
+        detector=image_model.meta.instrument.detector,
+        optical_element=image_model.meta.instrument.optical_element,
+        exposure_time=image_model.meta.exposure.exposure_time,
+        ma_table_id=image_model.meta.exposure.ma_table_id,
+        read_pattern=tuple([tuple(res) for res in image_model.meta.exposure.read_pattern]),
+    )
+
+    with open(output_path, 'w') as f:
+        json.dump(output_class.__dict__, f)
+
+
 
 def save_candidate_plot(track, candidate, bounds, image_model, cutout_ramp_data, chi2_ratio):
     """Save a diagnostic plot for a fitted candidate and return its path."""
