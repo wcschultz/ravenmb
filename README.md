@@ -138,25 +138,30 @@ Environment notes:
 
 ## Installation on the Roman Research Nexus (RRN)
 
-1. Log onto the RRN.
-2. Open a terminal.
-3. Navigate to your home directory:
+1. Log onto the RRN ([https://roman.science.stsci.edu/hub/](https://roman.science.stsci.edu/hub/)).
+2. Select a personal, small server using the default image.
+3. Open a terminal: Press the blue + button in the upper left and scroll down and press the Terminal icon. 
+4. Navigate to your home directory:
    ```shell
    cd ~
    ```
-4. Create a Python 3.13 kernel for RavenMB and activate it:
+5. Create a Python 3.13 kernel for RavenMB and activate it:
    ```shell
    kernel-create ravenmb 3.13 "RavenMB"
    source kernel-activate ravenmb
    ```
-5. Make an SSH key (press Enter to accept the defaults):
+   *NOTE* Kernel creation can take upwards of 10-15 minutes on a small server. Please be patient...
+6. If you have not already created an SSH key on the nexus, make one now (press Enter to accept the defaults):
    ```shell
    ssh-keygen -t ed25519 -C "your_email@example.com"
+   ```
+7. Print the new ssh key in the terminal:
+   ```shell
    cat ~/.ssh/id_ed25519.pub
    ```
-6. Add the public key printed above to your GitHub account
+9. Add the public key printed above to your GitHub account
    (**Settings → SSH and GPG keys → New SSH key**).
-7. Clone the repository and install it:
+10. Clone the repository and install it:
    ```shell
    git clone git@github.com:wcschultz/roman-solarsys.git
    cd roman-solarsys
@@ -164,9 +169,10 @@ Environment notes:
    ```
    Use `pip install -e .` instead if you want to make edits or debug the
    pipeline in place.
+   *NOTE* The pip installation might also take upwards of 10-15 minutes.
 
-After installation, select the **RavenMB** kernel in JupyterLab and open
-[`ravenmb-demo.ipynb`](ravenmb-demo.ipynb) to get started.
+After installation, open the [`ravenmb-demo.ipynb`](ravenmb-demo.ipynb) notebook and 
+select the **RavenMB** kernel in the notebook to get started.
 
 ### Dependencies
 
