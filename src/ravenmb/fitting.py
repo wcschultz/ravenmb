@@ -2,29 +2,25 @@
 
 from contextlib import ExitStack
 from dataclasses import dataclass
-from pathlib import Path
 import time
 
 import numpy as np
 import roman_datamodels as rdm
-from roman_datamodels.dqflags import group, pixel
+from movingsource import MovingTrack
 
 from ravenmb.detection import Candidate
+from ravenmb.output import save_candidate_plot
 from ravenmb.prepare import PreparedProduct
 
 
 @dataclass(frozen=True)
 class TrackFit:
+    """Raw fit results that can be used to derive output properties later."""
     bounds: tuple[int, int, int, int]
-    parameters: tuple[float, float, float, float]
-    flux_electrons_per_second: float
-    flux_error_electrons_per_second: float
-    chi2_best: float
-    chi2_static: float
-    chi2_ratio: float
+    track: MovingTrack
     candidate_index: int
+    candidate_name: str
     plot_filename: str
-
 
 def _initial_guess(candidate: Candidate, read_pattern, bounds) -> list[float]:
     points = candidate.jump_indices
@@ -68,7 +64,6 @@ def fit_candidates(
     ramp_model):
     """Calibrate the paired L1 ramp and fit candidates while L2 remains open."""
     start_time = time.perf_counter()
-    from movingsource import MovingTrack
     from romancal.pipeline import ExposurePipeline
     from ravenmb._cutout_linearity import linearize_cutouts
 
@@ -210,6 +205,8 @@ def fit_candidates(
             static_cube = np.diff(cube - track.resultant_values, axis=0)
             medcts = np.median(static_cube, axis=0)
             counts_phnoise = np.diff(track.resultant_values, axis=0) + medcts
+            # on bad fits, photon noise can be occasionally be < 0 so we fix that to be positive
+            counts_phnoise[counts_phnoise < 0] = 0
             noise_est = np.sqrt(noise_cut**2 + 2*counts_phnoise)
             
             # Mask 5 sigma outliers in the static cube, doubling photon noise given the 
@@ -257,7 +254,13 @@ def fit_candidates(
                 print(f"Best chi-squared is not significantly better than static chi-squared for candidate region {bounds}: {chi2_ratio >= .8}")
                 continue
 
-            save_plot_filename = save_candidate_plot(track, candidate, bounds, image_model, cutout_ramp.data, chi2_ratio)
+            start_x = round(track.params[2] + x1)
+            start_y = round(track.params[3] + y1)
+            candidate_name = f'msc{candidate_index:02d}x{start_x:04d}y{start_y:04d}'
+            
+            save_plot_filename = save_candidate_plot(
+                candidate_name, track, candidate, bounds, image_model, cutout_ramp.data, chi2_ratio
+            )
 
             plot_time = time.perf_counter()
             print(f"({candidate_index}) Plotting took: {plot_time - second_fit_end_time}")
@@ -267,15 +270,11 @@ def fit_candidates(
             params[3] += y1
             fits_out.append(
                 TrackFit(
-                    bounds,
-                    tuple(float(value) for value in params),
-                    float(track.flux),
-                    float(track.flux_err),
-                    float(np.nansum(chi2_best)),
-                    float(np.nansum(chi2_static)),
-                    float(chi2_ratio),
-                    int(candidate_index),
-                    save_plot_filename,
+                    bounds=bounds,
+                    track=track,
+                    candidate_index=int(candidate_index),
+                    candidate_name=candidate_name,
+                    plot_filename=str(save_plot_filename),
                 )
             )
 
@@ -283,88 +282,3 @@ def fit_candidates(
             print(f"candidate fit took: {cand_time - prev_cand_time}")
             prev_cand_time = cand_time
         return fits_out
-
-def save_candidate_plot(track, candidate, bounds, l2_dm, cutout_ramp_data, chi2_ratio):
-    import matplotlib.pyplot as plt
-    from matplotlib.colors import LogNorm
-    mj_sr = track.flux * l2_dm.meta.photometry.conversion_megajanskys
-    mj_sr_err = track.flux_err * l2_dm.meta.photometry.conversion_megajanskys
-    ab_mag = -6.1 - 2.5*np.log10(mj_sr*l2_dm.meta.photometry.pixel_area)
-    ujy = mj_sr*l2_dm.meta.photometry.pixel_area * 1e12
-    ujy_err = mj_sr_err*l2_dm.meta.photometry.pixel_area * 1e12
-
-    # calculating speed
-    speed_pr = track.params[1] # pixel / read
-    speed_mas = speed_pr / l2_dm.meta.exposure.frame_time * 110 #mas/pixel assumption # TODO: verify conversion from pixel/read to mas/s to not be hardcoded
-
-    # jump_indices are (resultant, y, x) in L2 science-frame coordinates
-    jump_shape = (int(candidate.jump_indices[:, 0].max()) + 1, *l2_dm.data.shape)
-    jump_grid = np.zeros(jump_shape, dtype=int)
-    jump_grid[tuple(candidate.jump_indices.T)] = 1
-
-    i1, i2, j1, j2 = bounds
-
-    fig, axs = plt.subplots(2, 4, figsize=(9.5, 4.75), constrained_layout=True)
-    axs = axs.ravel()
-
-    def show_image(ax, image, title, log=True):
-        im = ax.imshow(
-            image,
-            origin='lower',
-            norm=LogNorm() if log else None,
-            interpolation='nearest',
-        )
-        ax.set_title(title, fontsize=9)
-        ax.set_xticks([])
-        ax.set_yticks([])
-        cbar = fig.colorbar(im, ax=ax, shrink=0.8)
-        cbar.ax.tick_params(labelsize=7)
-
-    # Candidate jump diagnostics
-    axs[0].plot(np.sum(jump_grid, axis=(1, 2)), '.-')
-    axs[0].set_title('Jumps per resultant', fontsize=9)
-    axs[0].set_xlabel('Resultant number', fontsize=8)
-    axs[0].set_ylabel('# jumps', fontsize=8)
-    axs[0].tick_params(labelsize=7)
-    axs[0].grid(alpha=0.3)
-    show_image(
-        axs[1],
-        np.sum(jump_grid, axis=0)[i1:i2, j1:j2],
-        'Jump indices',
-        log=False,
-    )
-
-    # Fitted count-rate images
-    show_image(axs[2], track.countrate_nomovingsource, 'All flux')
-    show_image(axs[3], track.static_countrate, 'Static flux')
-
-    # Calibrated image and its jump flags
-    show_image(axs[4], l2_dm.data[i1:i2, j1:j2], 'L2 image')
-    jumps = ((l2_dm.dq & pixel.JUMP_DET) != 0) & ((l2_dm.dq & pixel.DO_NOT_USE) == 0)
-    show_image(axs[5], jumps[i1:i2, j1:j2], 'L2 jump flags', log=False)
-
-    # Raw ramp snapshots
-    show_image(axs[6], cutout_ramp_data[-1, :,:], 'L1 (last resultant)')
-    show_image(axs[7], cutout_ramp_data[cutout_ramp_data.shape[0] // 2, :,:], 'L1 (middle resultant)')
-
-    fig.suptitle(
-        f"Candidate y[{i1}:{i2}], x[{j1}:{j2}]   |   "
-        f"uJy = {ujy:.2f} +- {ujy_err:.2f}   |   "
-        f"speed = {speed_mas:.1f} mas/s   |   "
-        f"$\\chi^2$ best/static = {chi2_ratio:.3f}",
-        fontsize=10,
-    )
-
-    plotting_dir = Path('candidate_fit_plots')
-    if plotting_dir.exists() is False:
-        plotting_dir.mkdir(parents=True)
-    candidate_plot_filename = plotting_dir / f"{candidate.filename.removesuffix('_cal.asdf')}_candidate_y{i1}-{i2}_x{j1}-{j2}.jpg"
-    fig.savefig(
-        candidate_plot_filename,
-        dpi=100,
-        bbox_inches='tight',
-        pil_kwargs={'quality': 80, 'optimize': True},
-    )
-    plt.close(fig)
-
-    return candidate_plot_filename

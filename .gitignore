@@ -3,3 +3,4 @@ reprocessed_data/*.asdf
 mast_api_token*
 moving_source/*
 *__pycache__*
+*.egg-info/
