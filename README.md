@@ -158,8 +158,8 @@ Environment notes:
    (**Settings → SSH and GPG keys → New SSH key**).
 7. Clone the repository and install it:
    ```shell
-   git clone git@github.com:wcschultz/roman-solarsys.git
-   cd roman-solarsys
+   git clone git@github.com:wcschultz/ravenmb.git
+   cd ravenmb
    pip install .
    ```
    Use `pip install -e .` instead if you want to make edits or debug the

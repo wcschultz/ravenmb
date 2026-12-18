@@ -73,7 +73,6 @@ def process_product(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--date", type=date.fromisoformat, help="UTC creation date (YYYY-MM-DD)")
-    parser.add_argument("--download-dir", type=Path, required=True)
     parser.add_argument(
         "--detection", choices=("hough", "cluster", "overlap"), default="overlap"
     )
@@ -81,9 +80,9 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 
     use_latest_crds_context()
-    mission = MastMissions(mission="roman")
-    for product in discover_products(mission, args.date or previous_utc_day()):
-        result = process_product(mission, product, args.download_dir, args.detection)
+    missions = MastMissions(mission="roman")
+    for product in discover_products(missions, args.date or previous_utc_day()):
+        result = process_product(missions, product, args.detection)
         for fit in result.fits:
             LOG.info(
                 "%s: bounds=%s parameters=%s flux=%.6g +/- %.6g e-/s",

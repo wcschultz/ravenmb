@@ -174,12 +174,8 @@ def main() -> None:
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 
-    token = os.environ.get("MAST_API_TOKEN")
-    if not token:
-        raise RuntimeError("Set MAST_API_TOKEN to a valid MAST API token")
-    mission = MastMissions(mission="roman")
-    mission.login(token=token)
-    for product in discover_products(mission, args.date or previous_utc_day()):
+    missions = MastMissions(mission="roman")
+    for product in discover_products(missions, args.date or previous_utc_day()):
         print(product.filename)
 
 
