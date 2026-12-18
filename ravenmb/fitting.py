@@ -6,6 +6,7 @@ import time
 
 import numpy as np
 import roman_datamodels as rdm
+from movingsource import MovingTrack
 
 from ravenmb.detection import Candidate
 from ravenmb.output import save_candidate_plot
@@ -16,12 +17,7 @@ from ravenmb.prepare import PreparedProduct
 class TrackFit:
     """Raw fit results that can be used to derive output properties later."""
     bounds: tuple[int, int, int, int]
-    parameters: tuple[float, float, float, float]
-    flux_dn_per_read: float
-    flux_error_dn_per_read: float
-    chi2_best: float
-    chi2_static: float
-    chi2_ratio: float
+    track: MovingTrack
     candidate_index: int
     candidate_name: str
     plot_filename: str
@@ -68,7 +64,6 @@ def fit_candidates(
     ramp_model):
     """Calibrate the paired L1 ramp and fit candidates while L2 remains open."""
     start_time = time.perf_counter()
-    from movingsource import MovingTrack
     from romancal.pipeline import ExposurePipeline
     from ravenmb._cutout_linearity import linearize_cutouts
 
@@ -210,6 +205,8 @@ def fit_candidates(
             static_cube = np.diff(cube - track.resultant_values, axis=0)
             medcts = np.median(static_cube, axis=0)
             counts_phnoise = np.diff(track.resultant_values, axis=0) + medcts
+            # on bad fits, photon noise can be occasionally be < 0 so we fix that to be positive
+            counts_phnoise[counts_phnoise < 0] = 0
             noise_est = np.sqrt(noise_cut**2 + 2*counts_phnoise)
             
             # Mask 5 sigma outliers in the static cube, doubling photon noise given the 
@@ -257,8 +254,12 @@ def fit_candidates(
                 print(f"Best chi-squared is not significantly better than static chi-squared for candidate region {bounds}: {chi2_ratio >= .8}")
                 continue
 
+            start_x = round(track.params[2] + x1)
+            start_y = round(track.params[3] + y1)
+            candidate_name = f'msc{candidate_index:02d}x{start_x:04d}y{start_y:04d}'
+            
             save_plot_filename = save_candidate_plot(
-                track, candidate, bounds, image_model, cutout_ramp.data, chi2_ratio
+                candidate_name, track, candidate, bounds, image_model, cutout_ramp.data, chi2_ratio
             )
 
             plot_time = time.perf_counter()
@@ -270,14 +271,9 @@ def fit_candidates(
             fits_out.append(
                 TrackFit(
                     bounds=bounds,
-                    parameters=tuple(float(value) for value in params),
-                    flux_dn_per_read=float(track.flux),
-                    flux_error_dn_per_read=float(track.flux_err),
-                    chi2_best=float(np.nansum(chi2_best)),
-                    chi2_static=float(np.nansum(chi2_static)),
-                    chi2_ratio=float(chi2_ratio),
+                    track=track,
                     candidate_index=int(candidate_index),
-                    candidate_name=f"MSC{candidate_index:04d}",
+                    candidate_name=candidate_name,
                     plot_filename=str(save_plot_filename),
                 )
             )

@@ -132,62 +132,69 @@ def calculate_positions_and_velocities(track, image_model, bounds, short=False):
         ecliptic_velocity=tuple(ecliptic_velocity),
     )
 
-def save_track_to_json(track, image_model, bounds, output_path):
+def save_tracks_to_json(track_class_list, image_model):
     """Save track information to a JSON file."""
     import json
 
-    dn_p_s, dn_p_s_err, ujy, ujy_err, ab_mag, ab_mag_err = track_to_real_fluxes(track, image_model)
-    output = calculate_positions_and_velocities(track, image_model, bounds)
+    output_dict_list = []
+    for track_class in track_class_list:
+        dn_p_s, dn_p_s_err, ujy, ujy_err, ab_mag, ab_mag_err = track_to_real_fluxes(track_class.track, image_model)
+        output = calculate_positions_and_velocities(track_class.track, image_model, track_class.bounds)
+    
+        chi2_best = np.nansum(track_class.track.chisq_best)
+        chi2_static = np.nansum(track_class.track.chisq_static)
+        chi2_ratio = chi2_best / chi2_static if chi2_static != 0 else np.nan
+    
+        output_dict_list.append(
+            TrackOutput(
+                cutout_indices=track_class.bounds,
+                candidate_name=track_class.candidate_name,
+        
+                chi2_best=chi2_best,
+                chi2_static=chi2_static,
+                chi2_ratio=chi2_ratio,
+        
+                flux_density=ujy,
+                flux_density_uncertainty=ujy_err,
+                flux=dn_p_s,
+                flux_uncertainty=dn_p_s_err,
+                magnitude=ab_mag,
+                magnitude_uncertainty=ab_mag_err,
+        
+                speed_pixels=output['pixel_speed'],
+                velocity_pixels=output['pixel_velocity'],
+                speed_angle=output['angular_speed'],
+                velocity_ecliptic=output['ecliptic_velocity'],
+        
+                start_pixel=output['start_pixel'],
+                end_pixel=output['end_pixel'],
+                start_ra_dec=output['ra_dec_start'],
+                end_ra_dec=output['ra_dec_end'],
+                start_ecliptic=output['ecliptic_start'],
+                end_ecliptic=output['ecliptic_end'],
+                start_time=output['start_time'].isot,
+                end_time=output['end_time'].isot,
+                start_mjd=output['start_time'].mjd,
+                end_mjd=output['end_time'].mjd,
+        
+                filename=image_model.meta.filename,
+                detector=image_model.meta.instrument.detector,
+                optical_element=image_model.meta.instrument.optical_element,
+                exposure_time=image_model.meta.exposure.exposure_time,
+                ma_table_id=image_model.meta.exposure.ma_table_id,
+                read_pattern=tuple([tuple(res) for res in image_model.meta.exposure.read_pattern]),
+            ).__dict__
+        )
 
-    chi2_best = np.nansum(track.chisq_best)
-    chi2_static = np.nansum(track.chisq_static)
-    chi2_ratio = chi2_best / chi2_static if chi2_static != 0 else np.nan
-
-    output_class = TrackOutput(
-        cutout_indices=bounds,
-        candidate_name='something',
-
-        chi2_best=chi2_best,
-        chi2_static=chi2_static,
-        chi2_ratio=chi2_ratio,
-
-        flux_density=ujy,
-        flux_denisity_uncertainty=ujy_err,
-        flux=dn_p_s,
-        flux_uncertainty=dn_p_s_err,
-        magnitude=ab_mag,
-        magnitude_uncertainty=ab_mag_err,
-
-        speed_pixels=output['pixel_speed'],
-        velocity_pixels=output['pixel_velocity'],
-        speed_angle=output['angular_speed'],
-        velocity_ecliptic=output['ecliptic_velocity'],
-
-        start_pixel=output['start_pixel'],
-        end_pixel=output['end_pixel'],
-        start_ra_dec=output['ra_dec_start'],
-        end_ra_dec=output['ra_dec_end'],
-        start_ecliptic=output['ecliptic_start'],
-        end_ecliptic=output['ecliptic_end'],
-        start_time=output['start_time'].isot,
-        end_time=output['end_time'].isot,
-        start_mjd=output['start_time'].mjd,
-        end_mjd=output['end_time'].mjd,
-
-        filename=image_model.meta.filename,
-        detector=image_model.meta.instrument.detector,
-        optical_element=image_model.meta.instrument.optical_element,
-        exposure_time=image_model.meta.exposure.exposure_time,
-        ma_table_id=image_model.meta.exposure.ma_table_id,
-        read_pattern=tuple([tuple(res) for res in image_model.meta.exposure.read_pattern]),
-    )
-
+    json_dir = Path("candidate_fit_files")
+    json_dir.mkdir(parents=True, exist_ok=True)
+    output_path = json_dir / f"{image_model.meta.filename.removesuffix('_cal.asdf')}_msc.json"
     with open(output_path, 'w') as f:
-        json.dump(output_class.__dict__, f)
+        json.dump(output_dict_list, f)
 
 
 
-def save_candidate_plot(track, candidate, bounds, image_model, cutout_ramp_data, chi2_ratio):
+def save_candidate_plot(candidate_name, track, candidate, bounds, image_model, cutout_ramp_data, chi2_ratio):
     """Save a diagnostic plot for a fitted candidate and return its path."""
     import matplotlib.pyplot as plt
     from matplotlib.colors import LogNorm
@@ -198,8 +205,6 @@ def save_candidate_plot(track, candidate, bounds, image_model, cutout_ramp_data,
     start_pixel = output['start_pixel']
     end_pixel = output['end_pixel']
     speed_angle = output['angular_speed']
-
-    print(f'output: {output}')
 
     jump_shape = (int(candidate.jump_indices[:, 0].max()) + 1, *image_model.data.shape)
     jump_grid = np.zeros(jump_shape, dtype=int)
@@ -254,7 +259,7 @@ def save_candidate_plot(track, candidate, bounds, image_model, cutout_ramp_data,
     )
 
     fig.suptitle(
-        f"Candidate y[{i1}:{i2}], x[{j1}:{j2}]   |   "
+        f"Candidate {candidate_name}   |   "
         f"uJy = {ujy:.2f} +/- {ujy_err:.2f}   |   "
         f"speed = {speed_angle:.1f} mas/s   |   "
         f"$\\chi^2$ best/static = {chi2_ratio:.3f}",
@@ -264,8 +269,7 @@ def save_candidate_plot(track, candidate, bounds, image_model, cutout_ramp_data,
     plotting_dir = Path("candidate_fit_plots")
     plotting_dir.mkdir(parents=True, exist_ok=True)
     plot_filename = plotting_dir / (
-        f"{candidate.filename.removesuffix('_cal.asdf')}_candidate_"
-        f"y{i1}-{i2}_x{j1}-{j2}.jpg"
+        f"{candidate.filename.removesuffix('_cal.asdf')}_{candidate_name}.jpg"
     )
     fig.savefig(
         plot_filename,
