@@ -42,11 +42,6 @@ products discovered through MAST.
 5. In JupyterLab, open
    [`ravenmb-demo.ipynb`](ravenmb-demo.ipynb) and make sure the **RavenMB** kernel is selected.
 
-Fitting uses Roman calibration reference files from CRDS. Set `CRDS_PATH` to
-a writable reference-file cache and configure `CRDS_SERVER_URL` for the
-Roman CRDS server if these are not already set on the RRN. Access to MAST
-products may require MAST authentication, depending on your account and the
-data being accessed.
 
 ## Run the demo
 
