@@ -7,6 +7,8 @@ import numpy as np
 from roman_datamodels.dqflags import pixel
 import astropy.units as u
 
+from ravenmb.detection import fit_cdf_to_sigmoid, mask_major_minor
+
 @dataclass(frozen=True)
 class TrackOutput:
     """Derived properties and exposure metadata for one fitted track."""
@@ -194,7 +196,172 @@ def save_tracks_to_json(track_class_list, image_model):
 
 
 
-def save_candidate_plot(candidate_name, track, candidate, bounds, image_model, cutout_ramp_data, chi2_ratio):
+def plot_candidates(candidates, image_model, save_figures=False):
+    """Save a diagnostic plot for a fitted candidate and return its path."""
+    import matplotlib.pyplot as plt
+    from matplotlib.colors import LogNorm
+
+    def _bounds(candidate, shape: tuple[int, int]) -> tuple[int, int, int, int]:
+        x1, y1, x2, y2 = candidate.endpoints
+        ny, nx = shape
+        return (
+            max(0, int(np.floor(min(y1, y2))) - 20),
+            min(ny, int(np.ceil(max(y1, y2))) + 21),
+            max(0, int(np.floor(min(x1, x2))) - 20),
+            min(nx, int(np.ceil(max(x1, x2))) + 21),
+        )
+
+    for candidate in candidates:
+        jump_shape = (len(image_model.meta.exposure.read_pattern), *image_model.data.shape)
+        jump_grid = np.zeros(jump_shape, dtype=int)
+        jump_grid[tuple(candidate.jump_indices.T)] = 1
+        
+        jump_grid_mask = np.sum(jump_grid, axis=(0)) > 0
+        major, minor = mask_major_minor(jump_grid_mask)
+        ellipticity = 1 - minor / major
+        
+        i1, i2, j1, j2 = _bounds(candidate, image_model.data.shape)
+
+        mean_resultant_times = [np.mean([r*image_model.meta.exposure.frame_time for r in res]) for res in image_model.meta.exposure.read_pattern]
+        resultant_durations = [res[-1]*image_model.meta.exposure.frame_time for res in image_model.meta.exposure.read_pattern]
+        resultant_durations[1:] = [resultant_durations[i] - resultant_durations[i-1] for i in range(1, len(resultant_durations))]
+
+        mean_x = np.mean(candidate.jump_indices[:,2])
+        mean_y = np.mean(candidate.jump_indices[:,1])
+        
+        ji_shape = candidate.jump_indices.shape
+        vectors = np.zeros((ji_shape[0], 2))
+        vectors[:,0] = [mean_resultant_times[i] for i in candidate.jump_indices[:,0]]
+        vectors[:,1] = np.sqrt((candidate.jump_indices[:,1]-mean_y)**2. + (candidate.jump_indices[:,2]-mean_x)**2.)
+
+        j_inds = np.copy(candidate.jump_indices)
+        j_inds[:,0] = [mean_resultant_times[i] for i in j_inds[:,0]]
+        
+        t_centered = j_inds[:,0] - j_inds[:,0].mean()
+        A = np.column_stack((np.ones_like(t_centered), t_centered))
+        
+        coefficients, *_ = np.linalg.lstsq(A, j_inds[:,1:], rcond=None)
+        fitted_positions = A @ coefficients
+        
+        mean_position = coefficients[0]  # x, y at mean time
+        velocity = coefficients[1]        # dx/dt, dy/dt
+        
+        residuals = j_inds[:,1:] - fitted_positions
+        sigma = np.sqrt(np.sum(residuals**2, axis=0) / (2 * len(t_centered) - 4))
+        velocity_error = sigma / np.sqrt(np.sum(t_centered**2))
+
+        # Regect very non-linear things
+        #if sigma[0] > 2 and sigma[1] > 2:
+        #    print("skipping from sigma check")
+        #    continue
+
+        min_y_inds = np.where(j_inds[:,1] == np.min(j_inds[:,1]))[0]
+        max_y_inds = np.where(j_inds[:,1] == np.max(j_inds[:,1]))[0]
+        min_y_times = j_inds[:,0][min_y_inds].astype(int)
+        max_y_times = j_inds[:,0][max_y_inds].astype(int)
+
+        min_x_inds = np.where(j_inds[:,2] == np.min(j_inds[:,2]))[0]
+        max_x_inds = np.where(j_inds[:,2] == np.max(j_inds[:,2]))[0]
+        min_x_times = j_inds[:,0][min_x_inds].astype(int)
+        max_x_times = j_inds[:,0][max_x_inds].astype(int)
+        
+        # if both the minimum and maximum jump indices in both x and y are in the same resultant, it's likely a circle/psf
+        #if np.sum(np.isin(min_x_times, max_x_times)) > 0 and np.sum(np.isin(min_y_times, max_y_times)) > 0:
+        #    print("skipping due to min-max check")
+        #    continue
+
+        jump_cdf = np.cumsum(np.sum(jump_grid, axis=(1, 2)))
+        jump_cdf = jump_cdf / float(np.max(jump_cdf))
+        
+        fitted_cdf, midpoint, scale, rmse, r_squared = fit_cdf_to_sigmoid(jump_cdf)
+
+        #if rmse >= 0.03 or r_squared < 0.99:
+        #    print(f'jump CDF not fit well enough (rmse {rmse:04f} >= 0.03) or (r^2 ({r_squared:04f}) < 0.99)')
+        #    continue
+
+        mid_res = len(jump_cdf)/2.0
+        #if midpoint < mid_res-0.5 or midpoint > mid_res+0.5:
+        #    print(f"midpoint is not close to middle of exposure {midpoint:02f} vs {mid_res-.5}-{mid_res+.5}")
+        #    continue
+
+        def show_image(ax, image, title, log=True):
+            im = ax.imshow(
+                image,
+                origin="lower",
+                norm=LogNorm() if log else None,
+                interpolation="nearest",
+            )
+            ax.set_title(title, fontsize=9)
+            ax.set_xticks([])
+            ax.set_yticks([])
+            colorbar = fig.colorbar(im, ax=ax, shrink=0.8)
+            colorbar.ax.tick_params(labelsize=7)
+
+        fig, axs = plt.subplots(2, 4, figsize=(9.5, 4.75), constrained_layout=True)
+        axs = axs.ravel()
+
+        #print(f"curve_fit: ({midpoint:04f}, {scale:04f}), rmse: {rmse:04f}, r^2: {r_squared:04f}")
+        #print(f"sigma = ({sigma[0]:04f}, {sigma[1]:04f}), velocity = ({velocity[0]:04f}, {velocity[1]:04f}) +- ({velocity_error[0]:04f}, {velocity_error[1]:04f}) pixels/s")
+
+        fig.suptitle(
+            f"candidate index: {candidate.index} | "
+            f"major, minor, ellipticity: {major:.4f}, {minor:.4f}, {ellipticity:.4f}",
+            fontsize=10,
+        )
+
+        show_image(axs[0], image_model.data[i1:i2, j1:j2], "L2 image")
+        jumps = ((image_model.dq & pixel.JUMP_DET) != 0) & (
+            (image_model.dq & pixel.DO_NOT_USE) == 0
+        )
+        show_image(axs[1], jumps[i1:i2, j1:j2], "L2 jump flags", log=False)
+        show_image(axs[4], image_model.data[i1:i2, j1:j2]+image_model.dumo[i1:i2, j1:j2], "data+dumo image")
+        show_image(
+            axs[5],
+            np.sum(jump_grid, axis=0)[i1:i2, j1:j2],
+            "Jump indices",
+            log=False,
+        )
+
+        axs[2].plot(j_inds[:,0], j_inds[:,1], '.')
+        axs[2].plot(j_inds[:,0], fitted_positions[:,1], '--')
+        axs[2].set_title('jump y inds per time', fontsize=9)
+        axs[2].set_xlabel('time')
+        
+        axs[3].plot(j_inds[:,0], j_inds[:,2], '.')
+        axs[3].plot(j_inds[:,0], fitted_positions[:,2], '--')
+        axs[3].set_title('jump x inds per time', fontsize=9)
+        axs[3].set_xlabel('time')
+
+        axs[6].plot(np.sum(jump_grid, axis=(1, 2)), ".-")
+        axs[6].set_title("Jumps per resultant", fontsize=9)
+        axs[6].set_xlabel("Resultant number", fontsize=8)
+        axs[6].set_ylabel("# jumps", fontsize=8)
+        axs[6].tick_params(labelsize=7)
+        axs[6].grid(alpha=0.3)
+
+        axs[7].plot(jump_cdf, ".-")
+        axs[7].plot(fitted_cdf, "--")
+        axs[7].set_title("Norm. jumps per resultant CDF", fontsize=9)
+        axs[7].set_xlabel("Resultant num", fontsize=8)
+        axs[7].set_ylabel("# jumps / mam", fontsize=8)
+
+        if save_figures:
+            plotting_dir = Path("candidate_plots")
+            plotting_dir.mkdir(parents=True, exist_ok=True)
+            plot_filename = plotting_dir / (
+                f"{candidate.filename.removesuffix('_cal.asdf')}__cand{candidate.index:03d}.jpg"
+            )
+            fig.savefig(
+                plot_filename,
+                dpi=100,
+                bbox_inches="tight",
+                pil_kwargs={"quality": 80, "optimize": True},
+            )
+            plt.close(fig)
+        else:
+            plt.show()
+
+def save_track_plot(candidate_name, track, candidate, bounds, image_model, cutout_ramp_data, chi2_ratio):
     """Save a diagnostic plot for a fitted candidate and return its path."""
     import matplotlib.pyplot as plt
     from matplotlib.colors import LogNorm
@@ -266,10 +433,10 @@ def save_candidate_plot(candidate_name, track, candidate, bounds, image_model, c
         fontsize=10,
     )
 
-    plotting_dir = Path("candidate_fit_plots")
+    plotting_dir = Path("track_fit_plots")
     plotting_dir.mkdir(parents=True, exist_ok=True)
     plot_filename = plotting_dir / (
-        f"{candidate.filename.removesuffix('_cal.asdf')}_{candidate_name}.jpg"
+        f"{candidate.filename.removesuffix('_cal.asdf')}_{candidate_name}_fit.jpg"
     )
     fig.savefig(
         plot_filename,

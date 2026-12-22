@@ -158,8 +158,7 @@ def fit_candidates(
         
         fits_out = []
         prev_cand_time = time.perf_counter()
-        
-        for candidate_index, (cutout_ramp, candidate) in enumerate(zip(cutout_ramps, candidates)):
+        for (cutout_ramp, candidate) in zip(cutout_ramps, candidates):
             cand_start_time = time.perf_counter()
             bounds = _bounds(candidate, shape)
             y1, y2, x1, x2 = bounds
@@ -202,7 +201,7 @@ def fit_candidates(
             )
 
             first_fit_end_time = time.perf_counter()
-            print(f"({candidate_index}) First fit took: {first_fit_end_time - cand_start_time}")
+            print(f"({candidate.index}) First fit took: {first_fit_end_time - cand_start_time}")
         
             # Crudely mask jumps.  Estimate photon noise using the median count rate for 
             # each pixel plus the initial estimate of the moving object.
@@ -234,7 +233,7 @@ def fit_candidates(
             )
 
             second_fit_end_time = time.perf_counter()
-            print(f"({candidate_index}) Second fit took: {second_fit_end_time - first_fit_end_time}")
+            print(f"({candidate.index}) Second fit took: {second_fit_end_time - first_fit_end_time}")
 
             values = [*track.params, track.flux, track.flux_err]
             if not np.isfinite(values).all():
@@ -261,14 +260,14 @@ def fit_candidates(
 
             start_x = round(track.params[2] + x1)
             start_y = round(track.params[3] + y1)
-            candidate_name = f'msc{candidate_index:02d}x{start_x:04d}y{start_y:04d}'
+            candidate_name = f'msc{candidate.index:02d}x{start_x:04d}y{start_y:04d}'
             
             save_plot_filename = save_candidate_plot(
                 candidate_name, track, candidate, bounds, image_model, cutout_ramp.data, chi2_ratio
             )
 
             plot_time = time.perf_counter()
-            print(f"({candidate_index}) Plotting took: {plot_time - second_fit_end_time}")
+            print(f"({candidate.index}) Plotting took: {plot_time - second_fit_end_time}")
 
             params = list(track.params)
             params[2] += x1
@@ -277,7 +276,7 @@ def fit_candidates(
                 TrackFit(
                     bounds=bounds,
                     track=track,
-                    candidate_index=int(candidate_index),
+                    candidate_index=int(candidate.index),
                     candidate_name=candidate_name,
                     plot_filename=str(save_plot_filename),
                 )

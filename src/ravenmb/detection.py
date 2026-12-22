@@ -15,6 +15,7 @@ from ravenmb.prepare import PreparedProduct
 
 @dataclass(frozen=True)
 class Candidate:
+    index: int
     filename: str
     endpoints: tuple[float, float, float, float]
     jump_indices: np.ndarray
@@ -106,11 +107,11 @@ def find_candidates(prepared: PreparedProduct, mode: str = "overlap") -> list[Ca
         points = prepared.jump_indices
         valid = (prepared.dq[points[:, 1], points[:, 2]] & 1) == 0
         return [
-            Candidate(prepared.filename, line, _points_near_line(points[valid], line))
-            for line in lines
+            Candidate(index=i, filename=prepared.filename, endpoints=line, jump_indices=_points_near_line(points[valid], line))
+            for i, line in enumerate(lines)
         ]
     if mode == "cluster":
-        return [Candidate(prepared.filename, _cluster_line(cluster), cluster) for cluster in clusters]
+        return [Candidate(index=i, filename=prepared.filename, endpoints=_cluster_line(cluster), jump_indices=cluster) for i, cluster in enumerate(clusters)]
     results = []
     for cluster in clusters:
         ymin, xmin = cluster[:, 1:].min(axis=0)
@@ -118,5 +119,45 @@ def find_candidates(prepared: PreparedProduct, mode: str = "overlap") -> list[Ca
         for line in lines:
             xmid, ymid = (line[0] + line[2]) / 2, (line[1] + line[3]) / 2
             if xmin <= xmid <= xmax and ymin <= ymid <= ymax:
-                results.append(Candidate(prepared.filename, line, cluster))
+                results.append(Candidate(index=len(results), filename=prepared.filename, endpoints=line, jump_indices=cluster))
     return results
+
+
+# Methods to help filter candidates
+
+def fit_cdf_to_sigmoid(jump_cdf: np.ndarray) -> tuple[np.ndarray, float, float, float, float]:
+    """Fit a sigmoid to the cumulative distribution function of jumps."""
+    from scipy.special import expit
+    from scipy.optimize import curve_fit
+
+    def sigmoid(x, midpoint, scale):
+        return expit((x - midpoint) / scale)
+
+    x = np.arange(len(jump_cdf))
+    params, covariance = curve_fit(
+        sigmoid, x, jump_cdf,
+        p0=[np.median(x), np.ptp(x) / 4],
+        bounds=([-np.inf, 1e-12], [np.inf, np.inf]),
+    )
+    midpoint, scale = params
+    fitted_cdf = sigmoid(x, *params)
+    residuals = jump_cdf - fitted_cdf
+    rmse = np.sqrt(np.mean(residuals**2))
+    r_squared = 1 - np.sum(residuals**2) / np.sum((jump_cdf - np.mean(jump_cdf))**2)
+    return fitted_cdf, midpoint, scale, rmse, r_squared
+
+def mask_major_minor(mask):
+    """Return the major and minor axis lengths for a 2D boolean mask."""
+    if np.ndim(mask) != 2:
+        raise ValueError("mask must be 2D")
+
+    points = np.argwhere(mask)  # (row, column) of each True pixel
+    if len(points) < 2:
+        raise ValueError("mask must contain at least two pixels")
+
+    centered = points - points.mean(axis=0)
+    moments = centered.T @ centered / len(points)
+    eigenvalues = np.linalg.eigvalsh(moments)
+
+    minor, major = np.maximum(eigenvalues, 0)
+    return np.sqrt(major), np.sqrt(minor)
