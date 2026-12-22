@@ -236,8 +236,9 @@ def plot_candidates(candidates, image_model, save_figures=False):
 
         j_inds = np.copy(candidate.jump_indices)
         j_inds[:,0] = [mean_resultant_times[i] for i in j_inds[:,0]]
-        
-        t_centered = j_inds[:,0] - j_inds[:,0].mean()
+
+        mean_time = j_inds[:,0].mean()
+        t_centered = j_inds[:,0] - mean_time
         A = np.column_stack((np.ones_like(t_centered), t_centered))
         
         coefficients, *_ = np.linalg.lstsq(A, j_inds[:,1:], rcond=None)
@@ -307,7 +308,7 @@ def plot_candidates(candidates, image_model, save_figures=False):
         fig.suptitle(
             f"candidate index: {candidate.index} | "
             f"major, minor, ellipticity: {major:.4f}, {minor:.4f}, {ellipticity:.4f} | "
-            f"speed: ~{speed:.4f}",
+            f"speed: ~{speed:.4f} mas/s",
             fontsize=10,
         )
 
@@ -323,16 +324,26 @@ def plot_candidates(candidates, image_model, save_figures=False):
             "Jump indices",
             log=False,
         )
-        
+
+        min_time = j_inds[:,0].min() if len(j_inds) else 0
+        max_time = j_inds[:,0].max() if len(j_inds) else 0
+
+        min_y = mean_position[0] + (min_time-mean_time)*velocity[0]
+        min_x = mean_position[1] + (min_time-mean_time)*velocity[1]
+        max_y = mean_position[0] + (max_time-mean_time)*velocity[0]
+        max_x = mean_position[1] + (max_time-mean_time)*velocity[1]
+
         axs[2].plot(j_inds[:,0], j_inds[:,1], '.')
-        axs[2].plot(j_inds[:,0], fitted_positions[:,0], '--')
+        axs[2].plot([min_time, max_time], [min_y, max_y], '--')
         axs[2].set_title('jump y inds per time', fontsize=9)
         axs[2].set_xlabel('time')
+        axs[2].set_xlim(min_time, max_time)
         
         axs[3].plot(j_inds[:,0], j_inds[:,2], '.')
-        axs[3].plot(j_inds[:,0], fitted_positions[:,1], '--')
+        axs[3].plot([min_time, max_time], [min_x, max_x], '--')
         axs[3].set_title('jump x inds per time', fontsize=9)
         axs[3].set_xlabel('time')
+        axs[3].set_xlim(min_time, max_time)
 
         axs[6].plot(np.sum(jump_grid, axis=(1, 2)), ".-")
         axs[6].set_title("Jumps per resultant", fontsize=9)
