@@ -49,7 +49,7 @@ def _hough_lines(dq: np.ndarray) -> list[tuple[float, float, float, float]]:
     return lines
 
 
-def _clusters(jump_indices: np.ndarray, dq: np.ndarray) -> list[np.ndarray]:
+def _clusters(jump_indices: np.ndarray, dq: np.ndarray, num_sci_resultants: int, min_jumps_per_resultant: int=2) -> list[np.ndarray]:
     if not len(jump_indices):
         return []
     valid = (dq[jump_indices[:, 1], jump_indices[:, 2]] & 1) == 0
@@ -64,10 +64,12 @@ def _clusters(jump_indices: np.ndarray, dq: np.ndarray) -> list[np.ndarray]:
     _, labels = connected_components(graph, directed=False)
     order = np.argsort(labels)
     groups = np.split(order, np.flatnonzero(np.diff(labels[order])) + 1)
+    min_resultant_length = int(num_sci_resultants * 0.5) + 1
+    min_cluster_size = int(min_resultant_length * min_jumps_per_resultant)
     return [
         points[indices]
         for indices in groups
-        if len(indices) >= 50 and np.unique(points[indices, 0]).size >= 4
+        if len(indices) >= min_cluster_size and np.unique(points[indices, 0]).size >= min_resultant_length
     ]
 
 
@@ -99,7 +101,7 @@ def find_candidates(prepared: PreparedProduct, mode: str = "overlap") -> list[Ca
     if mode not in {"hough", "cluster", "overlap"}:
         raise ValueError(f"Unknown detection mode: {mode}")
     lines = _hough_lines(prepared.dq) if mode != "cluster" else []
-    clusters = _clusters(prepared.jump_indices, prepared.dq) if mode != "hough" else []
+    clusters = _clusters(prepared.jump_indices, prepared.dq, prepared.nresultants-1) if mode != "hough" else []
     if mode == "hough":
         points = prepared.jump_indices
         valid = (prepared.dq[points[:, 1], points[:, 2]] & 1) == 0

@@ -61,7 +61,8 @@ def fit_candidates(
     image_model,
     prepared: PreparedProduct,
     candidates: list[Candidate],
-    ramp_model):
+    ramp_model,
+    good_candidate_indices:list[int]=None):
     """Calibrate the paired L1 ramp and fit candidates while L2 remains open."""
     start_time = time.perf_counter()
     from romancal.pipeline import ExposurePipeline
@@ -69,6 +70,9 @@ def fit_candidates(
 
     import_time = time.perf_counter()
     print(f"imports took: {import_time - start_time}")
+
+    if good_candidate_indices:
+        candidates = [cand for ci, cand in enumerate(candidates) if ci in good_candidate_indices]
     
     pipeline = ExposurePipeline()
     with ExitStack() as stack:
@@ -154,6 +158,7 @@ def fit_candidates(
         
         fits_out = []
         prev_cand_time = time.perf_counter()
+        
         for candidate_index, (cutout_ramp, candidate) in enumerate(zip(cutout_ramps, candidates)):
             cand_start_time = time.perf_counter()
             bounds = _bounds(candidate, shape)
@@ -250,9 +255,9 @@ def fit_candidates(
 
             # Check to see if the best chi-squared is significantly better than the static chi-squared
             chi2_ratio = np.nansum(chi2_best) / np.nansum(chi2_static)
-            if chi2_ratio >= .8:
-                print(f"Best chi-squared is not significantly better than static chi-squared for candidate region {bounds}: {chi2_ratio >= .8}")
-                continue
+            #if chi2_ratio >= .8:
+            #    print(f"Best chi-squared is not significantly better than static chi-squared for candidate region {bounds}: {chi2_ratio >= .8}")
+            #    continue
 
             start_x = round(track.params[2] + x1)
             start_y = round(track.params[3] + y1)
