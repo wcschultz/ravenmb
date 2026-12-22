@@ -9,7 +9,7 @@ import roman_datamodels as rdm
 from movingsource import MovingTrack
 
 from ravenmb.detection import Candidate
-from ravenmb.output import save_candidate_plot
+from ravenmb.output import save_track_plot
 from ravenmb.prepare import PreparedProduct
 
 

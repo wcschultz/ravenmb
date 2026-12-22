@@ -321,14 +321,14 @@ def plot_candidates(candidates, image_model, save_figures=False):
             "Jump indices",
             log=False,
         )
-
+        
         axs[2].plot(j_inds[:,0], j_inds[:,1], '.')
-        axs[2].plot(j_inds[:,0], fitted_positions[:,1], '--')
+        axs[2].plot(j_inds[:,0], fitted_positions[:,0], '--')
         axs[2].set_title('jump y inds per time', fontsize=9)
         axs[2].set_xlabel('time')
         
         axs[3].plot(j_inds[:,0], j_inds[:,2], '.')
-        axs[3].plot(j_inds[:,0], fitted_positions[:,2], '--')
+        axs[3].plot(j_inds[:,0], fitted_positions[:,1], '--')
         axs[3].set_title('jump x inds per time', fontsize=9)
         axs[3].set_xlabel('time')
 
