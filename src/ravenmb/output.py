@@ -245,7 +245,8 @@ def plot_candidates(candidates, image_model, save_figures=False):
         
         mean_position = coefficients[0]  # x, y at mean time
         velocity = coefficients[1]        # dx/dt, dy/dt
-        
+        speed = np.linalg.norm(velocity) * 110 # roughly estimate angular speed
+
         residuals = j_inds[:,1:] - fitted_positions
         sigma = np.sqrt(np.sum(residuals**2, axis=0) / (2 * len(t_centered) - 4))
         velocity_error = sigma / np.sqrt(np.sum(t_centered**2))
@@ -305,7 +306,8 @@ def plot_candidates(candidates, image_model, save_figures=False):
 
         fig.suptitle(
             f"candidate index: {candidate.index} | "
-            f"major, minor, ellipticity: {major:.4f}, {minor:.4f}, {ellipticity:.4f}",
+            f"major, minor, ellipticity: {major:.4f}, {minor:.4f}, {ellipticity:.4f} | "
+            f"speed: ~{speed:.4f}",
             fontsize=10,
         )
 

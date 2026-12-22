@@ -51,12 +51,32 @@ def _hough_lines(dq: np.ndarray) -> list[tuple[float, float, float, float]]:
 
 
 def _clusters(jump_indices: np.ndarray, dq: np.ndarray, num_sci_resultants: int, min_jumps_per_resultant: int=2) -> list[np.ndarray]:
+    """
+    Cluster jump indices based on spatial proximity and resultant coverage.
+    Parameters
+    ----------
+    jump_indices : np.ndarray
+        Array of jump indices with shape (N, 3), where each row is (resultant, y, x).
+    dq : np.ndarray
+        Data quality array corresponding to the image.
+    num_sci_resultants : int
+        Number of science resultants in the exposure.
+    min_jumps_per_resultant : int, optional
+        Minimum number of jumps required per resultant in the cluster, by default 2.
+
+    Returns
+    -------
+    list[np.ndarray]
+        List of arrays, each containing the jump indices belonging to a cluster.
+    """
     if not len(jump_indices):
         return []
     valid = (dq[jump_indices[:, 1], jump_indices[:, 2]] & 1) == 0
     points = np.unique(jump_indices[valid], axis=0)
     if not len(points):
         return []
+    # Threshold pairs of points that are within a Chebyshev distance of 1 to form edges in the graph
+    # This includes diagonally adjacent points as well as horizontally and vertically adjacent points.
     pairs = cKDTree(points).query_pairs(1, p=np.inf, output_type="ndarray")
     graph = coo_matrix(
         (np.ones(len(pairs), dtype=np.uint8), (pairs[:, 0], pairs[:, 1])),
@@ -65,7 +85,9 @@ def _clusters(jump_indices: np.ndarray, dq: np.ndarray, num_sci_resultants: int,
     _, labels = connected_components(graph, directed=False)
     order = np.argsort(labels)
     groups = np.split(order, np.flatnonzero(np.diff(labels[order])) + 1)
+    # The minimum length should be 1 more than half the number of science resultants.
     min_resultant_length = int(num_sci_resultants * 0.5) + 1
+    # The minimum cluster size assumes the average number of jumps per resultant in a cluster of minimum length.
     min_cluster_size = int(min_resultant_length * min_jumps_per_resultant)
     return [
         points[indices]
