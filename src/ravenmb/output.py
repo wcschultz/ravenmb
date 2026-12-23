@@ -359,10 +359,11 @@ def plot_candidates(candidates, image_model, save_figures=False):
         axs[7].set_ylabel("# jumps / mam", fontsize=8)
 
         if save_figures:
-            plotting_dir = Path("candidate_plots")
+            plot_dir = "_".join(candidate.filename.split('_', 2)[:2])
+            plotting_dir = Path("candidate_plots") / plot_dir
             plotting_dir.mkdir(parents=True, exist_ok=True)
             plot_filename = plotting_dir / (
-                f"{candidate.filename.removesuffix('_cal.asdf')}__cand{candidate.index:03d}.jpg"
+                f"{candidate.filename.removesuffix('_cal.asdf')}_cand{candidate.index:03d}.jpg"
             )
             fig.savefig(
                 plot_filename,
