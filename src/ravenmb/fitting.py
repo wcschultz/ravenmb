@@ -157,7 +157,6 @@ def fit_candidates(
         print(f"cutout linearization took: {cutout_time - ref_time}")
         
         fits_out = []
-        prev_cand_time = time.perf_counter()
         for (cutout_ramp, candidate) in zip(cutout_ramps, candidates):
             cand_start_time = time.perf_counter()
             bounds = _bounds(candidate, shape)
@@ -175,13 +174,13 @@ def fit_candidates(
                 not np.isfinite(values).all() or np.any(values <= 0)
                 for values in (gain_cut, readnoise_cut, flat_cut)
             ):
-                raise ValueError(f"Invalid gain, read noise or flat in candidate region {bounds}")
+                raise ValueError(f"({candidate.index}) Invalid gain, read noise or flat in candidate region {bounds}")
             cube = np.array(cutout_ramp.data, dtype=float, copy=True)
             cube *= gain_cut
             noise_cut = readnoise_cut * gain_cut
             flat_cut *= gain_cut
             if not np.isfinite(cube).all():
-                raise ValueError(f"Non-finite ramp values in candidate region {bounds}")
+                raise ValueError(f"({candidate.index}) Non-finite ramp values for candidate region {bounds}")
 
             # Iteritive approach to find diffs2use
             # Read differences to use: should be of the same shape as the cube albeit
@@ -199,9 +198,6 @@ def fit_candidates(
                 noise_cut,
                 flat=flat_cut,
             )
-
-            first_fit_end_time = time.perf_counter()
-            print(f"({candidate.index}) First fit took: {first_fit_end_time - cand_start_time}")
         
             # Crudely mask jumps.  Estimate photon noise using the median count rate for 
             # each pixel plus the initial estimate of the moving object.
@@ -219,10 +215,6 @@ def fit_candidates(
             # in the JWST pipeline.
             diffs2use = (np.abs(static_cube - medcts[None, :]) < 5*noise_est).astype(np.uint8)
 
-            bad_pixel_mask = np.sum(diffs2use, axis=0) <= 1
-            if bad_pixel_mask.any():
-                print(f'{np.sum(bad_pixel_mask)} bad pixels in the cutout')
-
             # Refit the track with the new diffs2use
             track.fit_track(
                 _initial_guess(candidate, read_pattern, bounds),
@@ -232,24 +224,21 @@ def fit_candidates(
                 flat=flat_cut,
             )
 
-            second_fit_end_time = time.perf_counter()
-            print(f"({candidate.index}) Second fit took: {second_fit_end_time - first_fit_end_time}")
-
             values = [*track.params, track.flux, track.flux_err]
             if not np.isfinite(values).all():
-                print(f"Non-finite fit result in candidate region {bounds}")
+                print(f"({candidate.index}) Non-finite fit result for candidate. Skipping")
                 continue
             if track.flux < 0:
-                print(f"Negative flux fit result in candidate region {bounds}")
+                print(f"({candidate.index}) Negative flux fit result for candidate. Skipping")
                 continue
 
             chi2_best = np.asarray(track.chisq_best)
             chi2_static = np.asarray(track.chisq_static)
             if np.all(~np.isfinite(chi2_best)) or np.all(~np.isfinite(chi2_static)):
-                print(f"Non-finite fit quality in candidate region {bounds}")
+                print(f"({candidate.index}) Non-finite fit quality for candidate. Skipping")
                 continue
             elif np.nansum(chi2_static) <= np.nansum(chi2_best):
-                print(f"Fitting moving source was no better than a static background for candidate region {bounds}")
+                print(f"({candidate.index}) Fitting moving source was no better than a static background. Skipping")
                 continue
 
             # Check to see if the best chi-squared is significantly better than the static chi-squared
@@ -262,12 +251,9 @@ def fit_candidates(
             start_y = round(track.params[3] + y1)
             candidate_name = f'msc{candidate.index:02d}x{start_x:04d}y{start_y:04d}'
             
-            save_plot_filename = save_candidate_plot(
+            save_plot_filename = save_track_plot(
                 candidate_name, track, candidate, bounds, image_model, cutout_ramp.data, chi2_ratio
             )
-
-            plot_time = time.perf_counter()
-            print(f"({candidate.index}) Plotting took: {plot_time - second_fit_end_time}")
 
             params = list(track.params)
             params[2] += x1
@@ -283,6 +269,5 @@ def fit_candidates(
             )
 
             cand_time = time.perf_counter()
-            print(f"candidate fit took: {cand_time - prev_cand_time}")
-            prev_cand_time = cand_time
+            print(f"({candidate.index}) Candidate fit took: {cand_time - cand_start_time}")
         return fits_out
