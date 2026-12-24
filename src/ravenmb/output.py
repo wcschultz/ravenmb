@@ -196,8 +196,47 @@ def save_tracks_to_json(track_class_list, image_model):
 
 
 
-def plot_candidates(candidates, image_model, save_figures=False):
-    """Save a diagnostic plot for a fitted candidate and return its path."""
+def plot_candidates(candidates, image_model, save_figures=False, check_memory=False):
+    """Save candidate diagnostic plots, optionally reporting memory after each one."""
+    if not check_memory:
+        _plot_candidates(candidates, image_model, save_figures)
+        return
+
+    import gc
+    import logging
+    import tracemalloc
+    import matplotlib.pyplot as plt
+
+    was_tracing = tracemalloc.is_tracing()
+    if not was_tracing:
+        tracemalloc.start()
+
+    initial_figures = set(plt.get_fignums())
+    logger = logging.getLogger(__name__)
+
+    def report_memory(candidate):
+        collected = gc.collect()
+        current, peak = tracemalloc.get_traced_memory()
+        open_figures = sorted(set(plt.get_fignums()) - initial_figures)
+        logger.info(
+            "Candidate %s: traced memory %.1f MiB (peak %.1f MiB), "
+            "collected %d objects, open figures %s",
+            candidate.index,
+            current / 1024**2,
+            peak / 1024**2,
+            collected,
+            open_figures,
+        )
+
+    try:
+        _plot_candidates(candidates, image_model, save_figures, report_memory)
+    finally:
+        if not was_tracing:
+            tracemalloc.stop()
+
+
+def _plot_candidates(candidates, image_model, save_figures, after_candidate=None):
+    """Create diagnostic plots for candidates."""
     import matplotlib.pyplot as plt
     from matplotlib.colors import LogNorm
 
@@ -374,6 +413,9 @@ def plot_candidates(candidates, image_model, save_figures=False):
             plt.close(fig)
         else:
             plt.show()
+
+        if after_candidate is not None:
+            after_candidate(candidate)
 
 def save_track_plot(candidate_name, track, candidate, bounds, image_model, cutout_ramp_data, chi2_ratio):
     """Save a diagnostic plot for a fitted candidate and return its path."""
