@@ -337,13 +337,13 @@ def plot_candidates(candidates, image_model, save_figures=False):
         axs[2].plot([min_time, max_time], [min_y, max_y], '--')
         axs[2].set_title('jump y inds per time', fontsize=9)
         axs[2].set_xlabel('time')
-        axs[2].set_xlim(min_time, max_time)
+        axs[2].set_xlim(0, max_time*1.05)
         
         axs[3].plot(j_inds[:,0], j_inds[:,2], '.')
         axs[3].plot([min_time, max_time], [min_x, max_x], '--')
         axs[3].set_title('jump x inds per time', fontsize=9)
         axs[3].set_xlabel('time')
-        axs[3].set_xlim(min_time, max_time)
+        axs[3].set_xlim(0, max_time*1.05)
 
         axs[6].plot(np.sum(jump_grid, axis=(1, 2)), ".-")
         axs[6].set_title("Jumps per resultant", fontsize=9)
