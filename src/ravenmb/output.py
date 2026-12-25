@@ -218,13 +218,13 @@ def plot_candidates(candidates, image_model, save_figures=False, check_memory=Fa
         return tracemalloc.take_snapshot()
     
     def report_memory(candidate, snap_before):
+        collected = gc.collect()
         if candidate.index > 0:
             snap_after = take_snapshot()
             top_stats = snap_after.compare_to(snap_before, 'lineno')
             for stat in top_stats[:5]:
                 if stat.size_diff > 0:
                     print(stat)
-            collected = gc.collect()
             current, peak = tracemalloc.get_traced_memory()
             open_figures = sorted(set(plt.get_fignums()) - initial_figures)
             print(f"Candidate {candidate.index}: traced memory {current / 1024**2:.1f} MiB (peak {peak / 1024**2:.1f} MiB)")
@@ -420,8 +420,12 @@ def _plot_candidates(candidates, image_model, save_figures, after_candidate=None
                 pil_kwargs={"quality": 80, "optimize": True},
             )
             plt.close(fig)
+            del fig
+            del axs
         else:
             plt.show()
+
+        del jump_grid
 
         if after_candidate is not None:
             after_candidate(candidate, snap_before)
