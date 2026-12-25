@@ -188,60 +188,16 @@ def save_tracks_to_json(track_class_list, image_model):
             ).__dict__
         )
 
-    json_dir = Path("candidate_fit_files")
+    json_dir = Path("track_fit_files")
     json_dir.mkdir(parents=True, exist_ok=True)
     output_path = json_dir / f"{image_model.meta.filename.removesuffix('_cal.asdf')}_msc.json"
     with open(output_path, 'w') as f:
         json.dump(output_dict_list, f)
 
-
-
-def plot_candidates(candidates, image_model, save_figures=False, check_memory=False):
-    """Save candidate diagnostic plots, optionally reporting memory after each one."""
-    if not check_memory:
-        _plot_candidates(candidates, image_model, save_figures)
-        return
-
-    import gc
-    import logging
-    import tracemalloc
-    import matplotlib.pyplot as plt
-
-    was_tracing = tracemalloc.is_tracing()
-    if not was_tracing:
-        tracemalloc.start()
-
-    initial_figures = set(plt.get_fignums())
-    logger = logging.getLogger(__name__)
-
-    def take_snapshot():
-        return tracemalloc.take_snapshot()
-    
-    def report_memory(candidate, snap_before):
-        collected = gc.collect()
-        if candidate.index > 0:
-            snap_after = take_snapshot()
-            top_stats = snap_after.compare_to(snap_before, 'lineno')
-            for stat in top_stats[:5]:
-                if stat.size_diff > 0:
-                    print(stat)
-            current, peak = tracemalloc.get_traced_memory()
-            open_figures = sorted(set(plt.get_fignums()) - initial_figures)
-            print(f"Candidate {candidate.index}: traced memory {current / 1024**2:.1f} MiB (peak {peak / 1024**2:.1f} MiB)")
-            print(f"collected {collected} objects, open figures {open_figures}")
-
-    try:
-        _plot_candidates(candidates, image_model, save_figures, report_memory)
-    finally:
-        if not was_tracing:
-            tracemalloc.stop()
-
-
-def _plot_candidates(candidates, image_model, save_figures, after_candidate=None):
+def plot_candidates(candidates, image_model, save_figures=False):
     """Create diagnostic plots for candidates."""
     import matplotlib.pyplot as plt
     from matplotlib.colors import LogNorm
-    from contextlib import nullcontext
 
     def _bounds(candidate, shape: tuple[int, int]) -> tuple[int, int, int, int]:
         x1, y1, x2, y2 = candidate.endpoints
@@ -253,184 +209,183 @@ def _plot_candidates(candidates, image_model, save_figures, after_candidate=None
             min(nx, int(np.ceil(max(x1, x2))) + 21),
         )
 
-    with plt.ioff() if save_figures else nullcontext():
-        for candidate in candidates:
-            if after_candidate is not None:
-                import tracemalloc
-                was_tracing = tracemalloc.is_tracing()
-                if not was_tracing:
-                    tracemalloc.start()
-                snap_before = tracemalloc.take_snapshot()
-            
-            jump_shape = (len(image_model.meta.exposure.read_pattern), *image_model.data.shape)
-            jump_grid = np.zeros(jump_shape, dtype=int)
-            jump_grid[tuple(candidate.jump_indices.T)] = 1
-            
-            jump_grid_mask = np.sum(jump_grid, axis=(0)) > 0
-            major, minor = mask_major_minor(jump_grid_mask)
-            ellipticity = 1 - minor / major
-            
-            i1, i2, j1, j2 = _bounds(candidate, image_model.data.shape)
+    for candidate in candidates:
+        jump_shape = (len(image_model.meta.exposure.read_pattern), *image_model.data.shape)
+        jump_grid = np.zeros(jump_shape, dtype=int)
+        jump_grid[tuple(candidate.jump_indices.T)] = 1
+        
+        jump_grid_mask = np.sum(jump_grid, axis=(0)) > 0
+        major, minor = mask_major_minor(jump_grid_mask)
+        ellipticity = 1 - minor / major
+        
+        i1, i2, j1, j2 = _bounds(candidate, image_model.data.shape)
 
-            mean_resultant_times = [np.mean([r*image_model.meta.exposure.frame_time for r in res]) for res in image_model.meta.exposure.read_pattern]
-            resultant_durations = [res[-1]*image_model.meta.exposure.frame_time for res in image_model.meta.exposure.read_pattern]
-            resultant_durations[1:] = [resultant_durations[i] - resultant_durations[i-1] for i in range(1, len(resultant_durations))]
+        mean_resultant_times = [np.mean([r*image_model.meta.exposure.frame_time for r in res]) for res in image_model.meta.exposure.read_pattern]
+        resultant_durations = [res[-1]*image_model.meta.exposure.frame_time for res in image_model.meta.exposure.read_pattern]
+        resultant_durations[1:] = [resultant_durations[i] - resultant_durations[i-1] for i in range(1, len(resultant_durations))]
 
-            mean_x = np.mean(candidate.jump_indices[:,2])
-            mean_y = np.mean(candidate.jump_indices[:,1])
-            
-            ji_shape = candidate.jump_indices.shape
-            vectors = np.zeros((ji_shape[0], 2))
-            vectors[:,0] = [mean_resultant_times[i] for i in candidate.jump_indices[:,0]]
-            vectors[:,1] = np.sqrt((candidate.jump_indices[:,1]-mean_y)**2. + (candidate.jump_indices[:,2]-mean_x)**2.)
+        mean_x = np.mean(candidate.jump_indices[:,2])
+        mean_y = np.mean(candidate.jump_indices[:,1])
+        
+        ji_shape = candidate.jump_indices.shape
+        vectors = np.zeros((ji_shape[0], 2))
+        vectors[:,0] = [mean_resultant_times[i] for i in candidate.jump_indices[:,0]]
+        vectors[:,1] = np.sqrt((candidate.jump_indices[:,1]-mean_y)**2. + (candidate.jump_indices[:,2]-mean_x)**2.)
 
-            j_inds = np.copy(candidate.jump_indices)
-            j_inds[:,0] = [mean_resultant_times[i] for i in j_inds[:,0]]
+        j_inds = np.copy(candidate.jump_indices)
+        j_inds[:,0] = [mean_resultant_times[i] for i in j_inds[:,0]]
 
-            mean_time = j_inds[:,0].mean()
-            t_centered = j_inds[:,0] - mean_time
-            A = np.column_stack((np.ones_like(t_centered), t_centered))
-            
-            coefficients, *_ = np.linalg.lstsq(A, j_inds[:,1:], rcond=None)
-            fitted_positions = A @ coefficients
-            
-            mean_position = coefficients[0]  # x, y at mean time
-            velocity = coefficients[1]        # dx/dt, dy/dt
-            speed = np.linalg.norm(velocity) * 110 # roughly estimate angular speed
+        mean_time = j_inds[:,0].mean()
+        t_centered = j_inds[:,0] - mean_time
+        A = np.column_stack((np.ones_like(t_centered), t_centered))
+        
+        coefficients, *_ = np.linalg.lstsq(A, j_inds[:,1:], rcond=None)
+        fitted_positions = A @ coefficients
+        
+        mean_position = coefficients[0]  # x, y at mean time
+        velocity = coefficients[1]        # dx/dt, dy/dt
+        speed = np.linalg.norm(velocity) * 110 # roughly estimate angular speed
 
-            residuals = j_inds[:,1:] - fitted_positions
-            sigma = np.sqrt(np.sum(residuals**2, axis=0) / (2 * len(t_centered) - 4))
-            velocity_error = sigma / np.sqrt(np.sum(t_centered**2))
+        residuals = j_inds[:,1:] - fitted_positions
+        sigma = np.sqrt(np.sum(residuals**2, axis=0) / (2 * len(t_centered) - 4))
+        velocity_error = sigma / np.sqrt(np.sum(t_centered**2))
 
-            # Regect very non-linear things
-            #if sigma[0] > 2 and sigma[1] > 2:
-            #    print("skipping from sigma check")
-            #    continue
+        # Regect very non-linear things
+        #if sigma[0] > 2 and sigma[1] > 2:
+        #    print("skipping from sigma check")
+        #    continue
 
-            min_y_inds = np.where(j_inds[:,1] == np.min(j_inds[:,1]))[0]
-            max_y_inds = np.where(j_inds[:,1] == np.max(j_inds[:,1]))[0]
-            min_y_times = j_inds[:,0][min_y_inds].astype(int)
-            max_y_times = j_inds[:,0][max_y_inds].astype(int)
+        min_y_inds = np.where(j_inds[:,1] == np.min(j_inds[:,1]))[0]
+        max_y_inds = np.where(j_inds[:,1] == np.max(j_inds[:,1]))[0]
+        min_y_times = j_inds[:,0][min_y_inds].astype(int)
+        max_y_times = j_inds[:,0][max_y_inds].astype(int)
 
-            min_x_inds = np.where(j_inds[:,2] == np.min(j_inds[:,2]))[0]
-            max_x_inds = np.where(j_inds[:,2] == np.max(j_inds[:,2]))[0]
-            min_x_times = j_inds[:,0][min_x_inds].astype(int)
-            max_x_times = j_inds[:,0][max_x_inds].astype(int)
-            
-            # if both the minimum and maximum jump indices in both x and y are in the same resultant, it's likely a circle/psf
-            #if np.sum(np.isin(min_x_times, max_x_times)) > 0 and np.sum(np.isin(min_y_times, max_y_times)) > 0:
-            #    print("skipping due to min-max check")
-            #    continue
+        min_x_inds = np.where(j_inds[:,2] == np.min(j_inds[:,2]))[0]
+        max_x_inds = np.where(j_inds[:,2] == np.max(j_inds[:,2]))[0]
+        min_x_times = j_inds[:,0][min_x_inds].astype(int)
+        max_x_times = j_inds[:,0][max_x_inds].astype(int)
+        
+        # if both the minimum and maximum jump indices in both x and y are in the same resultant, it's likely a circle/psf
+        #if np.sum(np.isin(min_x_times, max_x_times)) > 0 and np.sum(np.isin(min_y_times, max_y_times)) > 0:
+        #    print("skipping due to min-max check")
+        #    continue
 
-            jump_cdf = np.cumsum(np.sum(jump_grid, axis=(1, 2)))
-            jump_cdf = jump_cdf / float(np.max(jump_cdf))
-            
-            fitted_cdf, midpoint, scale, rmse, r_squared = fit_cdf_to_sigmoid(jump_cdf)
+        jump_cdf = np.cumsum(np.sum(jump_grid, axis=(1, 2)))
+        jump_cdf = jump_cdf / float(np.max(jump_cdf))
+        
+        fitted_cdf, midpoint, scale, rmse, r_squared = fit_cdf_to_sigmoid(jump_cdf)
 
-            #if rmse >= 0.03 or r_squared < 0.99:
-            #    print(f'jump CDF not fit well enough (rmse {rmse:04f} >= 0.03) or (r^2 ({r_squared:04f}) < 0.99)')
-            #    continue
+        #if rmse >= 0.03 or r_squared < 0.99:
+        #    print(f'jump CDF not fit well enough (rmse {rmse:04f} >= 0.03) or (r^2 ({r_squared:04f}) < 0.99)')
+        #    continue
 
-            mid_res = len(jump_cdf)/2.0
-            #if midpoint < mid_res-0.5 or midpoint > mid_res+0.5:
-            #    print(f"midpoint is not close to middle of exposure {midpoint:02f} vs {mid_res-.5}-{mid_res+.5}")
-            #    continue
+        mid_res = len(jump_cdf)/2.0
+        #if midpoint < mid_res-0.5 or midpoint > mid_res+0.5:
+        #    print(f"midpoint is not close to middle of exposure {midpoint:02f} vs {mid_res-.5}-{mid_res+.5}")
+        #    continue
 
-            def show_image(ax, image, title, log=True):
-                im = ax.imshow(
-                    image,
-                    origin="lower",
-                    norm=LogNorm() if log else None,
-                    interpolation="nearest",
-                )
-                ax.set_title(title, fontsize=9)
-                ax.set_xticks([])
-                ax.set_yticks([])
-                colorbar = fig.colorbar(im, ax=ax, shrink=0.8)
-                colorbar.ax.tick_params(labelsize=7)
+        def show_image(ax, image, title, log=True):
+            im = ax.imshow(
+                image,
+                origin="lower",
+                norm=LogNorm() if log else None,
+                interpolation="nearest",
+            )
+            ax.set_title(title, fontsize=9)
+            ax.set_xticks([])
+            ax.set_yticks([])
+            colorbar = fig.colorbar(im, ax=ax, shrink=0.8)
+            colorbar.ax.tick_params(labelsize=7)
 
+        if save_figures:
+            from matplotlib.figure import Figure
+            from matplotlib.backends.backend_agg import FigureCanvasAgg
+        
+            fig = Figure(figsize=(9.5, 4.75), constrained_layout=True)
+            FigureCanvasAgg(fig)
+            axs = fig.subplots(2, 4)
+        else:
             fig, axs = plt.subplots(2, 4, figsize=(9.5, 4.75), constrained_layout=True)
+        
+        #print(f"curve_fit: ({midpoint:04f}, {scale:04f}), rmse: {rmse:04f}, r^2: {r_squared:04f}")
+        #print(f"sigma = ({sigma[0]:04f}, {sigma[1]:04f}), velocity = ({velocity[0]:04f}, {velocity[1]:04f}) +- ({velocity_error[0]:04f}, {velocity_error[1]:04f}) pixels/s")
 
-            #print(f"curve_fit: ({midpoint:04f}, {scale:04f}), rmse: {rmse:04f}, r^2: {r_squared:04f}")
-            #print(f"sigma = ({sigma[0]:04f}, {sigma[1]:04f}), velocity = ({velocity[0]:04f}, {velocity[1]:04f}) +- ({velocity_error[0]:04f}, {velocity_error[1]:04f}) pixels/s")
+        fig.suptitle(
+            f"candidate index: {candidate.index} | "
+            f"major, minor, ellipticity: {major:.4f}, {minor:.4f}, {ellipticity:.4f} | "
+            f"speed: ~{speed:.4f} mas/s",
+            fontsize=10,
+        )
 
-            fig.suptitle(
-                f"candidate index: {candidate.index} | "
-                f"major, minor, ellipticity: {major:.4f}, {minor:.4f}, {ellipticity:.4f} | "
-                f"speed: ~{speed:.4f} mas/s",
-                fontsize=10,
+        show_image(axs[0,0], image_model.data[i1:i2, j1:j2], "L2 image")
+        jumps = ((image_model.dq & pixel.JUMP_DET) != 0) & (
+            (image_model.dq & pixel.DO_NOT_USE) == 0
+        )
+        show_image(axs[1,0], jumps[i1:i2, j1:j2], "L2 jump flags", log=False)
+        show_image(axs[0,1], image_model.data[i1:i2, j1:j2]+image_model.dumo[i1:i2, j1:j2], "data+dumo image")
+        show_image(
+            axs[1,1],
+            np.sum(jump_grid, axis=0)[i1:i2, j1:j2],
+            "Jump indices",
+            log=False,
+        )
+
+        min_time = j_inds[:,0].min() if len(j_inds) else 0
+        max_time = j_inds[:,0].max() if len(j_inds) else 0
+
+        min_y = mean_position[0] + (min_time-mean_time)*velocity[0]
+        min_x = mean_position[1] + (min_time-mean_time)*velocity[1]
+        max_y = mean_position[0] + (max_time-mean_time)*velocity[0]
+        max_x = mean_position[1] + (max_time-mean_time)*velocity[1]
+
+        axs[0,2].plot(j_inds[:,0], j_inds[:,1], '.')
+        axs[0,2].plot([min_time, max_time], [min_y, max_y], '--')
+        axs[0,2].set_title('jump y inds per time', fontsize=9)
+        axs[0,2].set_xlabel('time')
+        axs[0,2].set_xlim(0, max_time*1.05)
+        
+        axs[0,3].plot(j_inds[:,0], j_inds[:,2], '.')
+        axs[0,3].plot([min_time, max_time], [min_x, max_x], '--')
+        axs[0,3].set_title('jump x inds per time', fontsize=9)
+        axs[0,3].set_xlabel('time')
+        axs[0,3].set_xlim(0, max_time*1.05)
+
+        axs[1,2].plot(np.sum(jump_grid, axis=(1, 2)), ".-")
+        axs[1,2].set_title("Jumps per resultant", fontsize=9)
+        axs[1,2].set_xlabel("Resultant number", fontsize=8)
+        axs[1,2].set_ylabel("# jumps", fontsize=8)
+        axs[1,2].tick_params(labelsize=7)
+        axs[1,2].grid(alpha=0.3)
+
+        axs[1,3].plot(jump_cdf, ".-")
+        axs[1,3].plot(fitted_cdf, "--")
+        axs[1,3].set_title("Norm. jumps per resultant CDF", fontsize=9)
+        axs[1,3].set_xlabel("Resultant num", fontsize=8)
+        axs[1,3].set_ylabel("# jumps / mam", fontsize=8)
+
+        if save_figures:
+            plot_dir = "_".join(candidate.filename.split('_', 2)[:2])
+            plotting_dir = Path("candidate_plots") / plot_dir
+            plotting_dir.mkdir(parents=True, exist_ok=True)
+            plot_filename = plotting_dir / (
+                f"{candidate.filename.removesuffix('_cal.asdf')}_cand{candidate.index:03d}.jpg"
             )
-
-            show_image(axs[0,0], image_model.data[i1:i2, j1:j2], "L2 image")
-            jumps = ((image_model.dq & pixel.JUMP_DET) != 0) & (
-                (image_model.dq & pixel.DO_NOT_USE) == 0
+            fig.savefig(
+                plot_filename,
+                dpi=100,
+                bbox_inches="tight",
+                pil_kwargs={"quality": 80, "optimize": True},
             )
-            show_image(axs[1,0], jumps[i1:i2, j1:j2], "L2 jump flags", log=False)
-            show_image(axs[0,1], image_model.data[i1:i2, j1:j2]+image_model.dumo[i1:i2, j1:j2], "data+dumo image")
-            show_image(
-                axs[1,1],
-                np.sum(jump_grid, axis=0)[i1:i2, j1:j2],
-                "Jump indices",
-                log=False,
-            )
+            del fig, axs, jump_grid
 
-            min_time = j_inds[:,0].min() if len(j_inds) else 0
-            max_time = j_inds[:,0].max() if len(j_inds) else 0
-
-            min_y = mean_position[0] + (min_time-mean_time)*velocity[0]
-            min_x = mean_position[1] + (min_time-mean_time)*velocity[1]
-            max_y = mean_position[0] + (max_time-mean_time)*velocity[0]
-            max_x = mean_position[1] + (max_time-mean_time)*velocity[1]
-
-            axs[0,2].plot(j_inds[:,0], j_inds[:,1], '.')
-            axs[0,2].plot([min_time, max_time], [min_y, max_y], '--')
-            axs[0,2].set_title('jump y inds per time', fontsize=9)
-            axs[0,2].set_xlabel('time')
-            axs[0,2].set_xlim(0, max_time*1.05)
-            
-            axs[0,3].plot(j_inds[:,0], j_inds[:,2], '.')
-            axs[0,3].plot([min_time, max_time], [min_x, max_x], '--')
-            axs[0,3].set_title('jump x inds per time', fontsize=9)
-            axs[0,3].set_xlabel('time')
-            axs[0,3].set_xlim(0, max_time*1.05)
-
-            axs[1,2].plot(np.sum(jump_grid, axis=(1, 2)), ".-")
-            axs[1,2].set_title("Jumps per resultant", fontsize=9)
-            axs[1,2].set_xlabel("Resultant number", fontsize=8)
-            axs[1,2].set_ylabel("# jumps", fontsize=8)
-            axs[1,2].tick_params(labelsize=7)
-            axs[1,2].grid(alpha=0.3)
-
-            axs[1,3].plot(jump_cdf, ".-")
-            axs[1,3].plot(fitted_cdf, "--")
-            axs[1,3].set_title("Norm. jumps per resultant CDF", fontsize=9)
-            axs[1,3].set_xlabel("Resultant num", fontsize=8)
-            axs[1,3].set_ylabel("# jumps / mam", fontsize=8)
-
-            if save_figures:
-                plot_dir = "_".join(candidate.filename.split('_', 2)[:2])
-                plotting_dir = Path("candidate_plots") / plot_dir
-                plotting_dir.mkdir(parents=True, exist_ok=True)
-                plot_filename = plotting_dir / (
-                    f"{candidate.filename.removesuffix('_cal.asdf')}_cand{candidate.index:03d}.jpg"
-                )
-                fig.savefig(
-                    plot_filename,
-                    dpi=100,
-                    bbox_inches="tight",
-                    pil_kwargs={"quality": 80, "optimize": True},
-                )
-                plt.close(fig)
-            else:
-                plt.show()
-
-            if after_candidate is not None:
-                after_candidate(candidate, snap_before)    
+        else:
+            plt.show()
 
 def save_track_plot(candidate_name, track, candidate, bounds, image_model, cutout_ramp_data, chi2_ratio):
     """Save a diagnostic plot for a fitted candidate and return its path."""
-    import matplotlib.pyplot as plt
     from matplotlib.colors import LogNorm
+    from matplotlib.figure import Figure
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
 
     _, _, ujy, ujy_err, _, _ = track_to_real_fluxes(track, image_model)
 
@@ -444,7 +399,9 @@ def save_track_plot(candidate_name, track, candidate, bounds, image_model, cutou
     jump_grid[tuple(candidate.jump_indices.T)] = 1
 
     i1, i2, j1, j2 = bounds
-    fig, axs = plt.subplots(2, 4, figsize=(9.5, 4.75), constrained_layout=True)
+    fig = Figure(figsize=(9.5, 4.75), constrained_layout=True)
+    FigureCanvasAgg(fig)
+    axs = fig.subplots(2, 4)
     axs = axs.ravel()
 
     def show_image(ax, image, title, log=True, add_start_stop=True):
@@ -510,5 +467,6 @@ def save_track_plot(candidate_name, track, candidate, bounds, image_model, cutou
         bbox_inches="tight",
         pil_kwargs={"quality": 80, "optimize": True},
     )
-    plt.close(fig)
+    del fig, axs
+    
     return plot_filename
