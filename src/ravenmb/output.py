@@ -188,16 +188,14 @@ def save_tracks_to_json(track_class_list, image_model):
             ).__dict__
         )
 
-    json_dir = Path("candidate_fit_files")
+    json_dir = Path("track_fit_files")
     json_dir.mkdir(parents=True, exist_ok=True)
     output_path = json_dir / f"{image_model.meta.filename.removesuffix('_cal.asdf')}_msc.json"
     with open(output_path, 'w') as f:
         json.dump(output_dict_list, f)
 
-
-
 def plot_candidates(candidates, image_model, save_figures=False):
-    """Save a diagnostic plot for a fitted candidate and return its path."""
+    """Create diagnostic plots for candidates."""
     import matplotlib.pyplot as plt
     from matplotlib.colors import LogNorm
 
@@ -299,9 +297,16 @@ def plot_candidates(candidates, image_model, save_figures=False):
             colorbar = fig.colorbar(im, ax=ax, shrink=0.8)
             colorbar.ax.tick_params(labelsize=7)
 
-        fig, axs = plt.subplots(2, 4, figsize=(9.5, 4.75), constrained_layout=True)
-        axs = axs.ravel()
-
+        if save_figures:
+            from matplotlib.figure import Figure
+            from matplotlib.backends.backend_agg import FigureCanvasAgg
+        
+            fig = Figure(figsize=(9.5, 4.75), constrained_layout=True)
+            FigureCanvasAgg(fig)
+            axs = fig.subplots(2, 4)
+        else:
+            fig, axs = plt.subplots(2, 4, figsize=(9.5, 4.75), constrained_layout=True)
+        
         #print(f"curve_fit: ({midpoint:04f}, {scale:04f}), rmse: {rmse:04f}, r^2: {r_squared:04f}")
         #print(f"sigma = ({sigma[0]:04f}, {sigma[1]:04f}), velocity = ({velocity[0]:04f}, {velocity[1]:04f}) +- ({velocity_error[0]:04f}, {velocity_error[1]:04f}) pixels/s")
 
@@ -312,14 +317,14 @@ def plot_candidates(candidates, image_model, save_figures=False):
             fontsize=10,
         )
 
-        show_image(axs[0], image_model.data[i1:i2, j1:j2], "L2 image")
+        show_image(axs[0,0], image_model.data[i1:i2, j1:j2], "L2 image")
         jumps = ((image_model.dq & pixel.JUMP_DET) != 0) & (
             (image_model.dq & pixel.DO_NOT_USE) == 0
         )
-        show_image(axs[1], jumps[i1:i2, j1:j2], "L2 jump flags", log=False)
-        show_image(axs[4], image_model.data[i1:i2, j1:j2]+image_model.dumo[i1:i2, j1:j2], "data+dumo image")
+        show_image(axs[1,0], jumps[i1:i2, j1:j2], "L2 jump flags", log=False)
+        show_image(axs[0,1], image_model.data[i1:i2, j1:j2]+image_model.dumo[i1:i2, j1:j2], "data+dumo image")
         show_image(
-            axs[5],
+            axs[1,1],
             np.sum(jump_grid, axis=0)[i1:i2, j1:j2],
             "Jump indices",
             log=False,
@@ -333,36 +338,37 @@ def plot_candidates(candidates, image_model, save_figures=False):
         max_y = mean_position[0] + (max_time-mean_time)*velocity[0]
         max_x = mean_position[1] + (max_time-mean_time)*velocity[1]
 
-        axs[2].plot(j_inds[:,0], j_inds[:,1], '.')
-        axs[2].plot([min_time, max_time], [min_y, max_y], '--')
-        axs[2].set_title('jump y inds per time', fontsize=9)
-        axs[2].set_xlabel('time')
-        axs[2].set_xlim(min_time, max_time)
+        axs[0,2].plot(j_inds[:,0], j_inds[:,1], '.')
+        axs[0,2].plot([min_time, max_time], [min_y, max_y], '--')
+        axs[0,2].set_title('jump y inds per time', fontsize=9)
+        axs[0,2].set_xlabel('time')
+        axs[0,2].set_xlim(0, max_time*1.05)
         
-        axs[3].plot(j_inds[:,0], j_inds[:,2], '.')
-        axs[3].plot([min_time, max_time], [min_x, max_x], '--')
-        axs[3].set_title('jump x inds per time', fontsize=9)
-        axs[3].set_xlabel('time')
-        axs[3].set_xlim(min_time, max_time)
+        axs[0,3].plot(j_inds[:,0], j_inds[:,2], '.')
+        axs[0,3].plot([min_time, max_time], [min_x, max_x], '--')
+        axs[0,3].set_title('jump x inds per time', fontsize=9)
+        axs[0,3].set_xlabel('time')
+        axs[0,3].set_xlim(0, max_time*1.05)
 
-        axs[6].plot(np.sum(jump_grid, axis=(1, 2)), ".-")
-        axs[6].set_title("Jumps per resultant", fontsize=9)
-        axs[6].set_xlabel("Resultant number", fontsize=8)
-        axs[6].set_ylabel("# jumps", fontsize=8)
-        axs[6].tick_params(labelsize=7)
-        axs[6].grid(alpha=0.3)
+        axs[1,2].plot(np.sum(jump_grid, axis=(1, 2)), ".-")
+        axs[1,2].set_title("Jumps per resultant", fontsize=9)
+        axs[1,2].set_xlabel("Resultant number", fontsize=8)
+        axs[1,2].set_ylabel("# jumps", fontsize=8)
+        axs[1,2].tick_params(labelsize=7)
+        axs[1,2].grid(alpha=0.3)
 
-        axs[7].plot(jump_cdf, ".-")
-        axs[7].plot(fitted_cdf, "--")
-        axs[7].set_title("Norm. jumps per resultant CDF", fontsize=9)
-        axs[7].set_xlabel("Resultant num", fontsize=8)
-        axs[7].set_ylabel("# jumps / mam", fontsize=8)
+        axs[1,3].plot(jump_cdf, ".-")
+        axs[1,3].plot(fitted_cdf, "--")
+        axs[1,3].set_title("Norm. jumps per resultant CDF", fontsize=9)
+        axs[1,3].set_xlabel("Resultant num", fontsize=8)
+        axs[1,3].set_ylabel("# jumps / mam", fontsize=8)
 
         if save_figures:
-            plotting_dir = Path("candidate_plots")
+            plot_dir = "_".join(candidate.filename.split('_', 2)[:2])
+            plotting_dir = Path("candidate_plots") / plot_dir
             plotting_dir.mkdir(parents=True, exist_ok=True)
             plot_filename = plotting_dir / (
-                f"{candidate.filename.removesuffix('_cal.asdf')}__cand{candidate.index:03d}.jpg"
+                f"{candidate.filename.removesuffix('_cal.asdf')}_cand{candidate.index:03d}.jpg"
             )
             fig.savefig(
                 plot_filename,
@@ -370,14 +376,16 @@ def plot_candidates(candidates, image_model, save_figures=False):
                 bbox_inches="tight",
                 pil_kwargs={"quality": 80, "optimize": True},
             )
-            plt.close(fig)
+            del fig, axs, jump_grid
+
         else:
             plt.show()
 
 def save_track_plot(candidate_name, track, candidate, bounds, image_model, cutout_ramp_data, chi2_ratio):
     """Save a diagnostic plot for a fitted candidate and return its path."""
-    import matplotlib.pyplot as plt
     from matplotlib.colors import LogNorm
+    from matplotlib.figure import Figure
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
 
     _, _, ujy, ujy_err, _, _ = track_to_real_fluxes(track, image_model)
 
@@ -391,7 +399,9 @@ def save_track_plot(candidate_name, track, candidate, bounds, image_model, cutou
     jump_grid[tuple(candidate.jump_indices.T)] = 1
 
     i1, i2, j1, j2 = bounds
-    fig, axs = plt.subplots(2, 4, figsize=(9.5, 4.75), constrained_layout=True)
+    fig = Figure(figsize=(9.5, 4.75), constrained_layout=True)
+    FigureCanvasAgg(fig)
+    axs = fig.subplots(2, 4)
     axs = axs.ravel()
 
     def show_image(ax, image, title, log=True, add_start_stop=True):
@@ -457,5 +467,6 @@ def save_track_plot(candidate_name, track, candidate, bounds, image_model, cutou
         bbox_inches="tight",
         pil_kwargs={"quality": 80, "optimize": True},
     )
-    plt.close(fig)
+    del fig, axs
+    
     return plot_filename
