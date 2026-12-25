@@ -127,9 +127,16 @@ python -m ravenmb.discovery --date 2026-12-01
   ICRS and barycentric true ecliptic coordinates.
 - [`detection.py`](src/ravenmb/detection.py) provides
   `find_candidates(prepared, mode="overlap")` to identify track candidates
-  from DQ flags and jump indices. The clustering thresholds `pixel_gap`,
-  `resultant_gap`, `min_coverage_fraction`, and `min_jumps_per_resultant` are
-  optional keyword arguments.
+  from DQ flags and jump indices. Optional keyword arguments tune the search:
+  how many connected pixels an object covers (`min_pixels`), how many
+  resultants it has jumps in (`min_resultants` or `min_coverage_fraction`), how
+  many jumps it needs (`min_jumps_per_resultant`), how jumps are linked
+  (`pixel_gap`, `resultant_gap`), and its length on the detector
+  (`min_extent`, `max_extent`, used only with `check_extent=True`).
+  [`ravenmb-detection-guide.ipynb`](ravenmb-detection-guide.ipynb) explains
+  each setting, and
+  [`ravenmb-explore-detections.ipynb`](ravenmb-explore-detections.ipynb) shows
+  how the number of candidates changes with them for a chosen image.
 - [`fitting.py`](src/ravenmb/fitting.py) provides
   `fit_candidates(image_model, prepared, candidates, ramp_model)`. It
   calibrates the paired Level 1 ramp, fits each candidate, and returns
