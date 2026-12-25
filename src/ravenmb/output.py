@@ -214,19 +214,21 @@ def plot_candidates(candidates, image_model, save_figures=False, check_memory=Fa
     initial_figures = set(plt.get_fignums())
     logger = logging.getLogger(__name__)
 
-    def report_memory(candidate):
-        collected = gc.collect()
-        current, peak = tracemalloc.get_traced_memory()
-        open_figures = sorted(set(plt.get_fignums()) - initial_figures)
-        logger.info(
-            "Candidate %s: traced memory %.1f MiB (peak %.1f MiB), "
-            "collected %d objects, open figures %s",
-            candidate.index,
-            current / 1024**2,
-            peak / 1024**2,
-            collected,
-            open_figures,
-        )
+    def take_snapshot():
+        return tracemalloc.take_snapshot()
+    
+    def report_memory(candidate, snap_before):
+        if candidate.index > 0:
+            snap_after = take_snapshot()
+            top_stats = snap_after.compare_to(snap_before, 'lineno')
+            for stat in top_stats[:5]:
+                if stat.size_diff > 0:
+                    print(stat)
+            collected = gc.collect()
+            current, peak = tracemalloc.get_traced_memory()
+            open_figures = sorted(set(plt.get_fignums()) - initial_figures)
+            print(f"Candidate {candidate.index}: traced memory {current / 1024**2:.1f} MiB (peak {peak / 1024**2:.1f} MiB)")
+            print(f"collected {collected} objects, open figures {open_figures}")
 
     try:
         _plot_candidates(candidates, image_model, save_figures, report_memory)
@@ -251,6 +253,14 @@ def _plot_candidates(candidates, image_model, save_figures, after_candidate=None
         )
 
     for candidate in candidates:
+
+        if after_candidate is not None:
+            import tracemalloc
+            was_tracing = tracemalloc.is_tracing()
+            if not was_tracing:
+                tracemalloc.start()
+            snap_before = tracemalloc.take_snapshot()
+        
         jump_shape = (len(image_model.meta.exposure.read_pattern), *image_model.data.shape)
         jump_grid = np.zeros(jump_shape, dtype=int)
         jump_grid[tuple(candidate.jump_indices.T)] = 1
@@ -339,7 +349,6 @@ def _plot_candidates(candidates, image_model, save_figures, after_candidate=None
             colorbar.ax.tick_params(labelsize=7)
 
         fig, axs = plt.subplots(2, 4, figsize=(9.5, 4.75), constrained_layout=True)
-        axs = axs.ravel()
 
         #print(f"curve_fit: ({midpoint:04f}, {scale:04f}), rmse: {rmse:04f}, r^2: {r_squared:04f}")
         #print(f"sigma = ({sigma[0]:04f}, {sigma[1]:04f}), velocity = ({velocity[0]:04f}, {velocity[1]:04f}) +- ({velocity_error[0]:04f}, {velocity_error[1]:04f}) pixels/s")
@@ -351,14 +360,14 @@ def _plot_candidates(candidates, image_model, save_figures, after_candidate=None
             fontsize=10,
         )
 
-        show_image(axs[0], image_model.data[i1:i2, j1:j2], "L2 image")
+        show_image(axs[0,0], image_model.data[i1:i2, j1:j2], "L2 image")
         jumps = ((image_model.dq & pixel.JUMP_DET) != 0) & (
             (image_model.dq & pixel.DO_NOT_USE) == 0
         )
-        show_image(axs[1], jumps[i1:i2, j1:j2], "L2 jump flags", log=False)
-        show_image(axs[4], image_model.data[i1:i2, j1:j2]+image_model.dumo[i1:i2, j1:j2], "data+dumo image")
+        show_image(axs[1,0], jumps[i1:i2, j1:j2], "L2 jump flags", log=False)
+        show_image(axs[0,1], image_model.data[i1:i2, j1:j2]+image_model.dumo[i1:i2, j1:j2], "data+dumo image")
         show_image(
-            axs[5],
+            axs[1,1],
             np.sum(jump_grid, axis=0)[i1:i2, j1:j2],
             "Jump indices",
             log=False,
@@ -372,30 +381,30 @@ def _plot_candidates(candidates, image_model, save_figures, after_candidate=None
         max_y = mean_position[0] + (max_time-mean_time)*velocity[0]
         max_x = mean_position[1] + (max_time-mean_time)*velocity[1]
 
-        axs[2].plot(j_inds[:,0], j_inds[:,1], '.')
-        axs[2].plot([min_time, max_time], [min_y, max_y], '--')
-        axs[2].set_title('jump y inds per time', fontsize=9)
-        axs[2].set_xlabel('time')
-        axs[2].set_xlim(0, max_time*1.05)
+        axs[0,2].plot(j_inds[:,0], j_inds[:,1], '.')
+        axs[0,2].plot([min_time, max_time], [min_y, max_y], '--')
+        axs[0,2].set_title('jump y inds per time', fontsize=9)
+        axs[0,2].set_xlabel('time')
+        axs[0,2].set_xlim(0, max_time*1.05)
         
-        axs[3].plot(j_inds[:,0], j_inds[:,2], '.')
-        axs[3].plot([min_time, max_time], [min_x, max_x], '--')
-        axs[3].set_title('jump x inds per time', fontsize=9)
-        axs[3].set_xlabel('time')
-        axs[3].set_xlim(0, max_time*1.05)
+        axs[0,3].plot(j_inds[:,0], j_inds[:,2], '.')
+        axs[0,3].plot([min_time, max_time], [min_x, max_x], '--')
+        axs[0,3].set_title('jump x inds per time', fontsize=9)
+        axs[0,3].set_xlabel('time')
+        axs[0,3].set_xlim(0, max_time*1.05)
 
-        axs[6].plot(np.sum(jump_grid, axis=(1, 2)), ".-")
-        axs[6].set_title("Jumps per resultant", fontsize=9)
-        axs[6].set_xlabel("Resultant number", fontsize=8)
-        axs[6].set_ylabel("# jumps", fontsize=8)
-        axs[6].tick_params(labelsize=7)
-        axs[6].grid(alpha=0.3)
+        axs[1,2].plot(np.sum(jump_grid, axis=(1, 2)), ".-")
+        axs[1,2].set_title("Jumps per resultant", fontsize=9)
+        axs[1,2].set_xlabel("Resultant number", fontsize=8)
+        axs[1,2].set_ylabel("# jumps", fontsize=8)
+        axs[1,2].tick_params(labelsize=7)
+        axs[1,2].grid(alpha=0.3)
 
-        axs[7].plot(jump_cdf, ".-")
-        axs[7].plot(fitted_cdf, "--")
-        axs[7].set_title("Norm. jumps per resultant CDF", fontsize=9)
-        axs[7].set_xlabel("Resultant num", fontsize=8)
-        axs[7].set_ylabel("# jumps / mam", fontsize=8)
+        axs[1,3].plot(jump_cdf, ".-")
+        axs[1,3].plot(fitted_cdf, "--")
+        axs[1,3].set_title("Norm. jumps per resultant CDF", fontsize=9)
+        axs[1,3].set_xlabel("Resultant num", fontsize=8)
+        axs[1,3].set_ylabel("# jumps / mam", fontsize=8)
 
         if save_figures:
             plot_dir = "_".join(candidate.filename.split('_', 2)[:2])
@@ -415,7 +424,7 @@ def _plot_candidates(candidates, image_model, save_figures, after_candidate=None
             plt.show()
 
         if after_candidate is not None:
-            after_candidate(candidate)
+            after_candidate(candidate, snap_before)
 
 def save_track_plot(candidate_name, track, candidate, bounds, image_model, cutout_ramp_data, chi2_ratio):
     """Save a diagnostic plot for a fitted candidate and return its path."""
